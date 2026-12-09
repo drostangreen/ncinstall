@@ -48,17 +48,17 @@ Error(){
 }
 trap 'Error $LINENO' ERR
 
-function pause(){
+pause(){
     read -p "$*"
 }
 
 cron_setup(){
-crontabs_dir=/var/spool/cron/crontabs
+    crontabs_dir=/var/spool/cron/crontabs
 
-echo "*/5 * * * * php --define apc.enable_cli=1 -f $root_dir/cron.php" > $crontabs_dir/$web_user
+    echo "*/5 * * * * php --define apc.enable_cli=1 -f $root_dir/cron.php" > $crontabs_dir/$web_user
 
-chown $web_user:crontab $crontabs_dir/$web_user
-chmod 600 $crontabs_dir/$web_user
+    chown $web_user:crontab $crontabs_dir/$web_user
+    chmod 600 $crontabs_dir/$web_user
 }
 
 deb_repo(){
@@ -128,27 +128,27 @@ fail2ban_setup(){
     fi
 
     # Create Filter
-cat << EOF > /etc/fail2ban/filter.d/nextcloud.conf
-[Definition]
-_groupsre = (?:(?:,?\s*"\w+":(?:"[^"]+"|\w+))*)
-failregex = ^\{%(_groupsre)s,?\s*"remoteAddr":"<HOST>"%(_groupsre)s,?\s*"message":"Login failed:
-            ^\{%(_groupsre)s,?\s*"remoteAddr":"<HOST>"%(_groupsre)s,?\s*"message":"Trusted domain error.
-datepattern = ,?\s*"time"\s*:\s*"%%Y-%%m-%%d[T ]%%H:%%M:%%S(%%z)?"
-EOF
+	cat <<- EOF > /etc/fail2ban/filter.d/nextcloud.conf
+	[Definition]
+	groupsre = (?:(?:,?\s*"\w+":(?:"[^"]+"|\w+))*)
+	failregex = ^\{%(_groupsre)s,?\s*"remoteAddr":"<HOST>"%(_groupsre)s,?\s*"message":"Login failed:
+                ^\{%(_groupsre)s,?\s*"remoteAddr":"<HOST>"%(_groupsre)s,?\s*"message":"Trusted domain error.
+	datepattern = ,?\s*"time"\s*:\s*"%%Y-%%m-%%d[T ]%%H:%%M:%%S(%%z)?"
+	EOF
 
-# Create Jail
-cat << EOF > /etc/fail2ban/jail.d/nextcloud.local
-[nextcloud]
-backend = auto
-enabled = true
-port = 80,443
-protocol = tcp
-filter = nextcloud
-maxretry = 3
-bantime = 86400
-findtime = 43200
-logpath = $log_dir/nextcloud.log
-EOF
+	# Create Jail
+	cat <<- EOF > /etc/fail2ban/jail.d/nextcloud.local
+	[nextcloud]
+	backend = auto
+	enabled = true
+	port = 80,443
+	protocol = tcp
+	filter = nextcloud
+	maxretry = 3
+	bantime = 86400
+	findtime = 43200
+	logpath = $log_dir/nextcloud.log
+	EOF
 
     # Add logging
     echo "Setup logging"; sed -i.bak  "$ i\ \ 'logfile' => '$log_dir/nextcloud.log',\n\ \ 'loglevel' => 2," $root_dir/config/config.php
@@ -180,46 +180,46 @@ optional_optimization(){
 }
 
 mysql_setup(){
-mysql -sfu root <<EOF
--- set root password
-UPDATE mysql.user SET Password=PASSWORD('$db_root_pass') WHERE User='root';
--- delete anonymous users
-DELETE FROM mysql.user WHERE User='';
--- delete remote root capabilities
-DELETE FROM mysql.user WHERE User='root' AND Host NOT IN ('localhost', '127.0.0.1', '::1');
--- drop database 'test'
-DROP DATABASE IF EXISTS test;
--- also make sure there are lingering permissions to it
-DELETE FROM mysql.db WHERE Db='test' OR Db='test\\_%';
--- make changes immediately
-FLUSH PRIVILEGES;
-EOF
+	mysql -sfu root <<-EOF
+	-- set root password
+	UPDATE mysql.user SET Password=PASSWORD('$db_root_pass') WHERE User='root';
+	-- delete anonymous users
+	DELETE FROM mysql.user WHERE User='';
+	-- delete remote root capabilities
+	DELETE FROM mysql.user WHERE User='root' AND Host NOT IN ('localhost', '127.0.0.1', '::1');
+	-- drop database 'test'
+	DROP DATABASE IF EXISTS test;
+	-- also make sure there are lingering permissions to it
+	DELETE FROM mysql.db WHERE Db='test' OR Db='test\\_%';
+	-- make changes immediately
+	FLUSH PRIVILEGES;
+	EOF
 
 
-# Create a database with a user, grant privileges
-mysql --user=root --password=password <<EOF
-CREATE DATABASE ${db_name};
-CREATE USER '${db_user}'@'localhost' IDENTIFIED BY '${db_pass}';
-GRANT ALL ON ${db_name}.* TO '${db_user}'@'localhost';
-FLUSH PRIVILEGES;
-EOF
+	# Create a database with a user, grant privileges
+	mysql --user=root --password=password <<-EOF
+	CREATE DATABASE ${db_name};
+	CREATE USER '${db_user}'@'localhost' IDENTIFIED BY '${db_pass}';
+	GRANT ALL ON ${db_name}.* TO '${db_user}'@'localhost';
+	FLUSH PRIVILEGES;
+	EOF
 }
 
 nc_autoconfig(){
-cat << EOF > $root_dir/config/autoconfig.php
-<?php
-\$AUTOCONFIG = array(
-"dbtype"        => "mysql",
-"dbname"        => "$db_name",
-"dbuser"        => "$db_user",
-"dbpass"        => "$db_pass",
-"dbhost"        => "localhost",
-"dbtableprefix" => "",
-"adminlogin"    => "$nc_user",
-"adminpass"     => "$nc_pass",
-"directory"     => "$root_dir/data",
-);
-EOF
+	cat <<- EOF > $root_dir/config/autoconfig.php
+	<?php
+	\$AUTOCONFIG = array(
+	"dbtype"        => "mysql",
+	"dbname"        => "$db_name",
+	"dbuser"        => "$db_user",
+	"dbpass"        => "$db_pass",
+	"dbhost"        => "localhost",
+	"dbtableprefix" => "",
+	"adminlogin"    => "$nc_user",
+	"adminpass"     => "$nc_pass",
+	"directory"     => "$root_dir/data",
+	);
+	EOF
 }
 
 selinux_config(){
@@ -237,133 +237,133 @@ selinux_config(){
 
 nginx_setup(){
 
-    sed -i.bak 's/\bjs\b/& mjs/' /etc/nginx/mime.types
+	sed -i.bak 's/\bjs\b/& mjs/' /etc/nginx/mime.types
 
-cat << EOF > /etc/nginx/conf.d/nextcloud.conf
-upstream php-handler {
-    server unix:$php_sock_path;
-    # server 127.0.0.1:9000;
-}
-map \$arg_v \$asset_immutable {
-    "" "";
-    default "immutable";
-}
-server {
-    listen 80;
-    listen [::]:80;
-    server_name $servername ;
-    return 301 https://\$server_name\$request_uri;
-}
-server {
-    listen 443      ssl http2;
-    listen [::]:443 ssl http2;
-    server_name $servername ;
-    root $root_dir;
-    ssl_certificate     $cert_path/nextcloudcrt.pem ;
-    ssl_certificate_key $key_path/nextcloud.key ;
-    #ssl_dhparam $cert_path/dhparam.pem ;
-    client_max_body_size 512M;
-    client_body_timeout 300s;
-    fastcgi_buffers 64 4K;
-    gzip on;
-    gzip_vary on;
-    gzip_comp_level 4;
-    gzip_min_length 256;
-    gzip_proxied expired no-cache no-store private no_last_modified no_etag auth;
-    gzip_types application/atom+xml application/javascript application/json application/ld+json application/manifest+json application/rss+xml application/vnd.geo+json application/vnd.ms-fontobject application/wasm application/x-font-ttf application/x-web-app-manifest+json application/xhtml+xml application/xml font/opentype image/bmp image/svg+xml image/x-icon text/cache-manifest text/css text/plain text/vcard text/vnd.rim.location.xloc text/vtt text/x-component text/x-cross-domain-policy;
-    client_body_buffer_size 512k;
-    add_header Strict-Transport-Security            "max-age=63072000"  always;
-    add_header Referrer-Policy                      "no-referrer"       always;
-    add_header X-Content-Type-Options               "nosniff"           always;
-    add_header X-Download-Options                   "noopen"            always;
-    add_header X-Frame-Options                      "SAMEORIGIN"        always;
-    add_header X-Permitted-Cross-Domain-Policies    "none"              always;
-    add_header X-Robots-Tag                         "noindex, nofollow" always;
-    add_header X-XSS-Protection                     "1; mode=block"     always;
-    fastcgi_hide_header X-Powered-By;
-    index index.php index.html /index.php\$request_uri;
-    location = / {
-        if ( \$http_user_agent ~ ^DavClnt ) {
-            return 302 /remote.php/webdav/\$is_args\$args;
-        }
-    }
-    location = /robots.txt {
-        allow all;
-        log_not_found off;
-        access_log off;
-    }
-    location ^~ /.well-known {
-        location = /.well-known/carddav { return 301 /remote.php/dav/; }
-        location = /.well-known/caldav  { return 301 /remote.php/dav/; }
-        location /.well-known/acme-challenge    { try_files \$uri \$uri/ =404; }
-        location /.well-known/pki-validation    { try_files \$uri \$uri/ =404; }
-        return 301 /index.php\$request_uri;
-    }
-    location ~ ^/(?:build|tests|config|lib|3rdparty|templates|data)(?:$|/)  { return 404; }
-    location ~ ^/(?:\.|autotest|occ|issue|indie|db_|console)                { return 404; }
-    location ~ \.php(?:$|/) {
-        # Required for legacy support
-        rewrite ^/(?!index|remote|public|cron|core\/ajax\/update|status|ocs\/v[12]|updater\/.+|oc[ms]-provider\/.+|.+\/richdocumentscode\/proxy) /index.php$request_uri;
-        fastcgi_split_path_info ^(.+?\.php)(/.*)$;
-        set \$path_info \$fastcgi_path_info;
-        try_files \$fastcgi_script_name =404;
-        include fastcgi_params;
-        fastcgi_param SCRIPT_FILENAME \$document_root\$fastcgi_script_name;
-        fastcgi_param PATH_INFO \$path_info;
-        fastcgi_param HTTPS on;
-        fastcgi_param modHeadersAvailable true;
-        fastcgi_param front_controller_active true;
-        fastcgi_pass php-handler;
-        fastcgi_intercept_errors on;
-        fastcgi_request_buffering off;
-        fastcgi_max_temp_file_size 0;
-    }
-    location ~ \.(?:css|js|mjs|svg|gif|png|jpg|ico|wasm|tflite|map)$ {
-        try_files \$uri /index.php\$request_uri;
-        add_header Cache-Control "public, max-age=15778463, \$asset_immutable";
-        access_log off;     # Optional: Don't log access to assets
-        location ~ \.wasm$ {
-            default_type application/wasm;
-        }
-    }
-    location ~ \.woff2?$ {
-        try_files \$uri /index.php\$request_uri;
-        expires 7d;
-        access_log off;
-    }
-    location /remote {
-        return 301 /remote.php\$request_uri;
-    }
-    location / {
-        try_files \$uri \$uri/ /index.php\$request_uri;
-    }
-}
-EOF
+	cat <<- EOF > /etc/nginx/conf.d/nextcloud.conf
+	upstream php-handler {
+		server unix:$php_sock_path;
+		# server 127.0.0.1:9000;
+	}
+	map \$arg_v \$asset_immutable {
+		"" "";
+		default "immutable";
+	}
+	server {
+		listen 80;
+		listen [::]:80;
+		server_name $servername ;
+		return 301 https://\$server_name\$request_uri;
+	}
+	server {
+		listen 443      ssl http2;
+		listen [::]:443 ssl http2;
+		server_name $servername ;
+		root $root_dir;
+		ssl_certificate     $cert_path/nextcloudcrt.pem ;
+		ssl_certificate_key $key_path/nextcloud.key ;
+		#ssl_dhparam $cert_path/dhparam.pem ;
+		client_max_body_size 512M;
+		client_body_timeout 300s;
+		fastcgi_buffers 64 4K;
+		gzip on;
+		gzip_vary on;
+		gzip_comp_level 4;
+		gzip_min_length 256;
+		gzip_proxied expired no-cache no-store private no_last_modified no_etag auth;
+		gzip_types application/atom+xml application/javascript application/json application/ld+json application/manifest+json application/rss+xml application/vnd.geo+json application/vnd.ms-fontobject application/wasm application/x-font-ttf application/x-web-app-manifest+json application/xhtml+xml application/xml font/opentype image/bmp image/svg+xml image/x-icon text/cache-manifest text/css text/plain text/vcard text/vnd.rim.location.xloc text/vtt text/x-component text/x-cross-domain-policy;
+		client_body_buffer_size 512k;
+		add_header Strict-Transport-Security            "max-age=63072000"  always;
+		add_header Referrer-Policy                      "no-referrer"       always;
+		add_header X-Content-Type-Options               "nosniff"           always;
+		add_header X-Download-Options                   "noopen"            always;
+		add_header X-Frame-Options                      "SAMEORIGIN"        always;
+		add_header X-Permitted-Cross-Domain-Policies    "none"              always;
+		add_header X-Robots-Tag                         "noindex, nofollow" always;
+		add_header X-XSS-Protection                     "1; mode=block"     always;
+		fastcgi_hide_header X-Powered-By;
+		index index.php index.html /index.php\$request_uri;
+		location = / {
+			if ( \$http_user_agent ~ ^DavClnt ) {
+				return 302 /remote.php/webdav/\$is_args\$args;
+			}
+		}
+		location = /robots.txt {
+			allow all;
+			log_not_found off;
+			access_log off;
+		}
+		location ^~ /.well-known {
+			location = /.well-known/carddav { return 301 /remote.php/dav/; }
+			location = /.well-known/caldav  { return 301 /remote.php/dav/; }
+			location /.well-known/acme-challenge    { try_files \$uri \$uri/ =404; }
+			location /.well-known/pki-validation    { try_files \$uri \$uri/ =404; }
+			return 301 /index.php\$request_uri;
 
-    if [ -f $cert_path/dhparam.pem ];
-    then
-        sed -i '/ssl_dhparam.*/s/#//g' /etc/nginx/conf.d/nextcloud.conf
-    fi 
+		location ~ ^/(?:build|tests|config|lib|3rdparty|templates|data)(?:$|/)  { return 404; }
+		location ~ ^/(?:\.|autotest|occ|issue|indie|db_|console)                { return 404; }
+		location ~ \.php(?:$|/) {
+			# Required for legacy support
+			rewrite ^/(?!index|remote|public|cron|core\/ajax\/update|status|ocs\/v[12]|updater\/.+|oc[ms]-provider\/.+|.+\/richdocumentscode\/proxy) /index.php$request_uri;
+			fastcgi_split_path_info ^(.+?\.php)(/.*)$;
+			set \$path_info \$fastcgi_path_info;
+			try_files \$fastcgi_script_name =404;
+			include fastcgi_params;
+			fastcgi_param SCRIPT_FILENAME \$document_root\$fastcgi_script_name;
+			fastcgi_param PATH_INFO \$path_info;
+			fastcgi_param HTTPS on;
+			fastcgi_param modHeadersAvailable true;
+			fastcgi_param front_controller_active true;
+			fastcgi_pass php-handler;
+			fastcgi_intercept_errors on;
+			fastcgi_request_buffering off;
+			fastcgi_max_temp_file_size 0;
 
-    php_config
-    sed -i.bak '/env\[/s/^;//g' $fpm_path/www.conf
-    sed -i 's/pm\.max_children =.*/pm\.max_children = 120/;s/pm\.start_servers =.*/pm\.start_servers = 12/;s/pm\.min_spare_servers =.*/pm\.min_spare_servers = 6/;s/pm\.max_spare_servers =.*/pm\.max_spare_servers = 18/' $fpm_path/www.conf
+		location ~ \.(?:css|js|mjs|svg|gif|png|jpg|ico|wasm|tflite|map)$ {
+			try_files \$uri /index.php\$request_uri;
+			add_header Cache-Control "public, max-age=15778463, \$asset_immutable";
+			access_log off;     # Optional: Don't log access to assets
+			location ~ \.wasm$ {
+				default_type application/wasm;
+			}
 
-    if [[ $ID_LIKE == "rhel centos fedora" ]]; then
-        sed -i "s/user =.*/user = $web_user/;s/group =.*/group = $web_user/" $fpm_path/www.conf
-        
-        chgrp -R nginx /var/lib/php/{opcache,session,wsdlcache}
-        semanage fcontext -a -t httpd_sys_rw_content_t "$root_dir/data(/.*)?"
-        selinux_config
-        chcon -t httpd_sys_rw_content_t $root_dir -R
-        setfacl -R -m u:nginx:rwx /var/lib/php/opcache/
-        setfacl -R -m u:nginx:rwx /var/lib/php/session/
-        setfacl -R -m u:nginx:rwx /var/lib/php/wsdlcache
-    fi
+		location ~ \.woff2?$ {
+			try_files \$uri /index.php\$request_uri;
+			expires 7d;
+			access_log off;
 
-    #enable nginx virtual host
-    systemctl enable --now $fpm_package > /dev/null 2>&1
-    systemctl restart nginx $fpm_package > /dev/null 2>&1
+		location /remote {
+			return 301 /remote.php\$request_uri;
+
+		location / {
+			try_files \$uri \$uri/ /index.php\$request_uri;
+		}
+	}
+	EOF
+
+	if [ -f $cert_path/dhparam.pem ];
+	then
+		sed -i '/ssl_dhparam.*/s/#//g' /etc/nginx/conf.d/nextcloud.conf
+	fi 
+
+	php_config
+	sed -i.bak '/env\[/s/^;//g' $fpm_path/www.conf
+	sed -i 's/pm\.max_children =.*/pm\.max_children = 120/;s/pm\.start_servers =.*/pm\.start_servers = 12/;s/pm\.min_spare_servers =.*/pm\.min_spare_servers = 6/;s/pm\.max_spare_servers =.*/pm\.max_spare_servers = 18/' $fpm_path/www.conf
+
+	if [[ $ID_LIKE == "rhel centos fedora" ]]; then
+		sed -i "s/user =.*/user = $web_user/;s/group =.*/group = $web_user/" $fpm_path/www.conf
+		
+		chgrp -R nginx /var/lib/php/{opcache,session,wsdlcache}
+		semanage fcontext -a -t httpd_sys_rw_content_t "$root_dir/data(/.*)?"
+		selinux_config
+		chcon -t httpd_sys_rw_content_t $root_dir -R
+		setfacl -R -m u:nginx:rwx /var/lib/php/opcache/
+		setfacl -R -m u:nginx:rwx /var/lib/php/session/
+		setfacl -R -m u:nginx:rwx /var/lib/php/wsdlcache
+	fi
+
+	#enable nginx virtual host
+	systemctl enable --now $fpm_package > /dev/null 2>&1
+	systemctl restart nginx $fpm_package > /dev/null 2>&1
 }
 
 apache_setup(){
@@ -371,43 +371,43 @@ apache_setup(){
         dnf install -y mod_ssl > /dev/null 2>&1
     fi
 
-cat << EOF > $apache_site_dir/nextcloud.conf
-<VirtualHost *:80>
-    DocumentRoot $root_dir
-    ServerName $servername
+    cat <<- EOF > $apache_site_dir/nextcloud.conf
+	<VirtualHost *:80>
+		DocumentRoot $root_dir
+		ServerName $servername
 
-    Redirect permanent / https://$servername
+		Redirect permanent / https://$servername
 
-</VirtualHost>
+	</VirtualHost>
 
-<VirtualHost *:443>
-    ServerName $servername
-    DocumentRoot $root_dir
+	<VirtualHost *:443>
+		ServerName $servername
+		DocumentRoot $root_dir
 
 
-    SSLEngine on
-    SSLCertificateFile $cert_path/nextcloudcrt.pem
-    SSLCertificateKeyFile $key_path/nextcloud.key
+		SSLEngine on
+		SSLCertificateFile $cert_path/nextcloudcrt.pem
+		SSLCertificateKeyFile $key_path/nextcloud.key
 
-    <Directory $root_dir>
-        Options +FollowSymlinks
-        AllowOverride All
-        Require all granted
-            <IfModule mod_dav.c>
-            Dav off
-            </IfModule>
-        SetEnv HOME $root_dir
-        SetEnv HTTP_HOME $root_dir
-    </Directory>
+		<Directory $root_dir>
+			Options +FollowSymlinks
+			AllowOverride All
+			Require all granted
+				<IfModule mod_dav.c>
+				Dav off
+				</IfModule>
+			SetEnv HOME $root_dir
+			SetEnv HTTP_HOME $root_dir
+		</Directory>
 
-    <IfModule mod_headers.c>
-        Header always set Strict-Transport-Security "max-age=15552000; includeSubDomains"
-    </IfModule>
+		<IfModule mod_headers.c>
+			Header always set Strict-Transport-Security "max-age=15552000; includeSubDomains"
+		</IfModule>
 
-    ErrorLog ${webserver_log_dir}/error.log
-    CustomLog ${webserver_log_dir}/access.log combined
-</VirtualHost>
-EOF
+		ErrorLog ${webserver_log_dir}/error.log
+		CustomLog ${webserver_log_dir}/access.log combined
+	</VirtualHost>
+	EOF
 
     php_config
     sed -i.bak '/env\[/s/^;//g' $fpm_path/www.conf
