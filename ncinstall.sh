@@ -553,7 +553,7 @@ nextcloud_install
 # Generate Self Signed Certs, Uncomment to create a Diffie Helman
 ssl_create
 
-$WEBSERVER_setup
+$WEBSERVER_SETUP
 
 cron_setup
 
