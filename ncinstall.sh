@@ -353,11 +353,11 @@ nginx_setup(){
 	fi 
 
 	php_config
-	sed -i.bak '/env\[/s/^;//g' $fpm_path/www.conf
-	sed -i 's/pm\.max_children =.*/pm\.max_children = 120/;s/pm\.start_servers =.*/pm\.start_servers = 12/;s/pm\.min_spare_servers =.*/pm\.min_spare_servers = 6/;s/pm\.max_spare_servers =.*/pm\.max_spare_servers = 18/' $fpm_path/www.conf
+	sed -i.bak '/env\[/s/^;//g' $FPM_PATH/www.conf
+	sed -i 's/pm\.max_children =.*/pm\.max_children = 120/;s/pm\.start_servers =.*/pm\.start_servers = 12/;s/pm\.min_spare_servers =.*/pm\.min_spare_servers = 6/;s/pm\.max_spare_servers =.*/pm\.max_spare_servers = 18/' $FPM_PATH/www.conf
 
 	if [[ $ID_LIKE == "rhel centos fedora" ]]; then
-		sed -i "s/user =.*/user = $WEB_USER/;s/group =.*/group = $WEB_USER/" $fpm_path/www.conf
+		sed -i "s/user =.*/user = $WEB_USER/;s/group =.*/group = $WEB_USER/" $FPM_PATH/www.conf
 		
 		chgrp -R nginx /var/lib/php/{opcache,session,wsdlcache}
 		semanage fcontext -a -t httpd_sys_rw_content_t "$ROOT_DIR/data(/.*)?"
@@ -369,8 +369,8 @@ nginx_setup(){
 	fi
 
 	#enable nginx virtual host
-	systemctl enable --now $fpm_package > /dev/null 2>&1
-	systemctl restart nginx $fpm_package > /dev/null 2>&1
+	systemctl enable --now $FPM_PACKAGE > /dev/null 2>&1
+	systemctl restart nginx $FPM_PACKAGE > /dev/null 2>&1
 }
 
 apache_setup(){
@@ -417,8 +417,8 @@ apache_setup(){
 	EOF
 
     php_config
-    sed -i.bak '/env\[/s/^;//g' $fpm_path/www.conf
-    sed -i 's/pm\.max_children =.*/pm\.max_children = 120/;s/pm\.start_servers =.*/pm\.start_servers = 12/;s/pm\.min_spare_servers =.*/pm\.min_spare_servers = 6/;s/pm\.max_spare_servers =.*/pm\.max_spare_servers = 18/' $fpm_path/www.conf
+    sed -i.bak '/env\[/s/^;//g' $FPM_PATH/www.conf
+    sed -i 's/pm\.max_children =.*/pm\.max_children = 120/;s/pm\.start_servers =.*/pm\.start_servers = 12/;s/pm\.min_spare_servers =.*/pm\.min_spare_servers = 6/;s/pm\.max_spare_servers =.*/pm\.max_spare_servers = 18/' $FPM_PATH/www.conf
 
 
     if [[ $ID_LIKE == "debian" ]] || [[ $ID == "debian" ]]; then
@@ -432,8 +432,8 @@ apache_setup(){
         selinux_config
     fi
 
-    systemctl enable --now $fpm_package > /dev/null 2>&1
-    systemctl restart $APACHE $fpm_package > /dev/null 2>&1
+    systemctl enable --now $FPM_PACKAGE > /dev/null 2>&1
+    systemctl restart $APACHE $FPM_PACKAGE > /dev/null 2>&1
 }
 
 if [[ $ID_LIKE == "debian" ]] || [[ $ID == "debian" ]];  then
