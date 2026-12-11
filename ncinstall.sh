@@ -216,21 +216,12 @@ mysql_setup(){
 	EOF
 }
 
-nc_autoconfig(){
-	cat <<- EOF > $ROOT_DIR/config/autoconfig.php
-	<?php
-	\$AUTOCONFIG = array(
-	"dbtype"        => "mysql",
-	"dbname"        => "$DB_NAME",
-	"dbuser"        => "$DB_USER",
-	"dbpass"        => "$DB_PASS",
-	"dbhost"        => "localhost",
-	"dbtableprefix" => "",
-	"adminlogin"    => "$NC_USER",
-	"adminpass"     => "$NC_PASS",
-	"directory"     => "$ROOT_DIR/data",
-	);
-	EOF
+nc_unattended_install(){
+	sudo -E -u $WEB_USER php $ROOT_DIR/occ maintenance:install \
+	--database mysql --database-name $DB_NAME \
+	--database-user $DB_USER --database-pass $DB_PASS \
+	--database-host localhost --data-dir $NCDATA_DIR \
+	--admin-user $NC_USER --admin-pass $NC_PASS
 }
 
 selinux_config(){
@@ -548,7 +539,7 @@ ${WEBSERVER}_setup
 cron_setup
 
 # Autoconfig for Nextcloud
-nc_autoconfig
+nc_unattended_install
 
 echo "Finish installing nexctloud at https://$SERVERNAME"
 echo "You will either select to install recommended apps or skip for most minimal setup"
