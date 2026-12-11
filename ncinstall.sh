@@ -11,6 +11,7 @@ else
     TIMEZONE=$(find /usr/share/zoneinfo -type f ! -name 'posixrules' \
          -exec md5sum {} + | grep "^$hash" | head -n1 | sed 's@.*/zoneinfo/@@')
 fi   
+[ -f .env ] && source .env
 
 # PHP Version
 VERSION="${VERSION:-8.5}"
@@ -18,6 +19,9 @@ VERSION="${VERSION:-8.5}"
 # Webserver Vars
 SERVERNAME="${SERVERNAME:-nextcloud.example.com}"
 SSL_DAYS="${SSL_DAYS:-3650}"
+ROOT_DIR="${ROOT_DIR:-/var/www/html}"
+KEY_PATH=/etc/ssl/private
+CERT_PATH=/etc/ssl/certs
 
 # MariaDB/MySQL Vars
 DB_NAME="${DB_NAME:-nextclouddb}"
@@ -29,8 +33,8 @@ DB_ROOT_PASS="${DB_ROOT_PASS:-password}"
 NC_USER="${NC_USER:-ncadmin}"
 NC_PASS="${NC_PASS:-password}"
 LOG_DIR="${LOG_DIR:-/var/log/nextcloud}"
+NCDATA_DIR="${NCDATA_DIR:-$ROOT_DIR/nextcloud/data}"
 
-[ -f .env ] && source .env
 
 set -e
 
@@ -78,11 +82,6 @@ deb_repo(){
     echo "Updating repos"; apt update > /dev/null 2>&1
 }
 
-focal_repo(){
-    echo "adding ondrej/php repo"; add-apt-repository -y ppa:ondrej/php > /dev/null 2>&1
-    echo "Updating repos"; apt update > /dev/null 2>&1
-}
-
 redhat_repo(){
     echo "Add Remis repo for PHP"; dnf install -y https://rpms.remirepo.net/enterprise/remi-release-${VERSION_ID%%.*}.rpm > /dev/null 2>&1
 }
@@ -112,21 +111,23 @@ php_config(){
 }
 
 nextcloud_install(){
-    echo "Installing Nextcloud"; wget -q https://download.nextcloud.com/server/releases/latest.zip
-    echo "Unzipping"; unzip latest.zip > /dev/null 2>&1 && rm latest.zip
-    mv nextcloud $ROOT_DIR
-    mkdir $ROOT_DIR/data
+    [ -d $ROOT_DIR ] || mkdir -p $ROOT_DIR
+	
+	echo "Installing Nextcloud"; wget -qP /tmp https://download.nextcloud.com/server/releases/latest.zip
+    echo "Unzipping"; unzip /tmp/latest.zip -d $ROOT_DIR > /dev/null 2>&1 && rm /tmp/latest.zip
+    ROOT_DIR=$ROOT_DIR/nextcloud
+    mkdir $NCDATA_DIR
     chown -R $WEB_USER:$WEB_USER $ROOT_DIR
     chmod -R 755 $ROOT_DIR
 }
 
 ssl_create(){
-    # Generate Self Signed Certs, Uncomment to create a Diffie Helman
+	[ ! -d $KEY_PATH ] && [[ $ID_LIKE == "rhel centos fedora" ]] && ln -s /etc/pki/tls/private $KEY_PATH
+	
+	# Generate Self Signed Certs, Uncomment to create a Diffie Helman
     openssl req -newkey rsa:4096 -x509 -sha256 -days $SSL_DAYS -nodes -out $CERT_PATH/nextcloudcrt.pem -keyout $KEY_PATH/nextcloud.key -subj "/C=US/ST=/L=/O=/OU=/CN=$SERVERNAME" > /dev/null 2>&1
     if [[ $DHPARAM == true ]]; then
         openssl dhparam -out $CERT_PATH/dhparam.pem 4096 > /dev/null 2>&1
-    else
-        true
     fi
 }
 
@@ -437,34 +438,22 @@ apache_setup(){
 }
 
 if [[ $ID_LIKE == "debian" ]] || [[ $ID == "debian" ]];  then
-    APACHE=apache2
     PHP_SOCK_PATH=/var/run/php/php$VERSION-fpm.sock
     BASE_PACKAGES=(mariadb-server cron redis redis-server wget unzip libmagickcore-6.q16-6-extra php$VERSION-{ctype,curl,dom,fileinfo,fpm,gd,mbstring,memcached,posix,redis,simplexml,xmlreader,xmlwriter,zip,mysql,bz2,intl,ldap,smbclient,bcmath,gmp,exif,apcu,imagick,cli})
-    APACHE_SITE_DIR=/etc/apache2/sites-available
     WEB_USER=www-data
     PHP_PATH=/etc/php/$VERSION/fpm
     FPM_PATH=/etc/php/$VERSION/fpm/pool.d
     FPM_PACKAGE=php$VERSION-fpm
-    KEY_PATH=/etc/ssl/private
-    CERT_PATH=/etc/ssl/certs
     if [[ $ID == debian ]]; then
         ADD_REPO=deb_repo
-    elif [[ $ID == ubuntu ]] && [[ "${VERSION_ID%%.*}" -lt 22 ]]; then
-        ADD_REPO=focal_repo
-    elif [[ $ID == ubuntu ]] && [[ "${VERSION_ID%%.*}" -ge 22 ]]; then
-        true
     fi
 elif [[ $ID_LIKE == "rhel centos fedora" ]]; then
-    APACHE=httpd
     PHP_SOCK_PATH=/run/php-fpm/www.sock
     BASE_PACKAGES=(mariadb-server redis cron wget unzip php php-{ctype,curl,dom,fileinfo,gd,json,libxml,mbstring,openssl,posix,session,simplexml,xmlreader,xmlwriter,zip,zlib,mysql,bz2,intl,ldap,smbclient,bcmath,gmp,exif,apcu,imagick,cli})
-    APACHE_SITE_DIR=/etc/httpd/conf.d
     PHP_PATH=/etc
     FPM_PATH=/etc/php-fpm.d
     FPM_PACKAGE=php-fpm
-    KEY_PATH=/etc/pki/tls/private
-    CERT_PATH=/etc/pki/tls/certs
-    if [[ $ID_LIKE == "rhel centos fedora" ]] && [[ $ID != "fedora" ]]; then
+    if [[ $ID != "fedora" ]]; then
         ADD_REPO=redhat_repo
     elif [[ $ID == "fedora" ]]; then   
         ADD_REPO=fedora_repo
@@ -479,31 +468,29 @@ fi
 while [ "$1" != "" ]; do
     case $1 in
     -a | --apache)
-        WEBSERVER=$APACHE
-        WEBSERVER_SETUP=apache_setup
-        ROOT_DIR=/var/www/html/nextcloud
-        if [[ $ID_LIKE == "rhel centos fedora" ]]; then
+        if [[ $ID_LIKE == "debian" ]] || [[ $ID == "debian" ]];  then
+            WEBSERVER=apache2
+            WEBSERVER_LOG_DIR=/var/log/apache2
+            APACHE_SITE_DIR=/etc/apache2/sites-available
+        elif [[ $ID_LIKE == "rhel centos fedora" ]]; then
+            WEBSERVER=httpd
             WEB_USER=apache
             WEBSERVER_LOG_DIR=/var/log/httpd
-        elif [[ $ID_LIKE == "debian" ]] || [[ $ID == "debian" ]];  then
-            WEBSERVER_LOG_DIR=/var/log/apache2
+            APACHE_SITE_DIR=/etc/httpd/conf.d
         fi
         ;;
     -n | --nginx)
         WEBSERVER=nginx
-        WEBSERVER_SETUP=nginx_setup
         WEBSERVER_LOG_DIR=/var/log/nginx
         if [[ $ID_LIKE == "rhel centos fedora" ]]; then
             WEB_USER=nginx
-            ROOT_DIR=/usr/share/nginx/html/nextcloud
-        elif [[ $ID_LIKE == "debian" ]] || [[ $ID == "debian" ]]; then
-            ROOT_DIR=/var/www/html/nextcloud
         fi
         ;;
 
     -d | --dhparam-file)
         DHPARAM=true
         ;;
+
 
     -h | --help)
         Help # run Help function
@@ -515,7 +502,7 @@ while [ "$1" != "" ]; do
         SSL_DAYS=$1
         ;;
     
-    * | -na | -an)
+    *)
         echo Invalid option
         Help
         exit 1
@@ -553,7 +540,7 @@ nextcloud_install
 # Generate Self Signed Certs, Uncomment to create a Diffie Helman
 ssl_create
 
-$WEBSERVER_SETUP
+${WEBSERVER}_setup
 
 cron_setup
 
