@@ -94,7 +94,6 @@ base_php(){
     $ADD_REPO
     if [[ $ID_LIKE == "debian" ]] || [[ $ID == "debian" ]]; then
         echo "Installing Base"; apt install -y $WEBSERVER ${BASE_PACKAGES[*]} > /dev/null 2>&1
-        apt install -y php$VERSION > /dev/null 2>&1
     elif [[ $ID_LIKE == "rhel centos fedora" ]]; then
         echo "Setting PHP to version $VERSION"; dnf module enable php:remi-$VERSION -y > /dev/null 2>&1
         echo "Installing Base"; dnf install -y $WEBSERVER ${BASE_PACKAGES[*]} > /dev/null 2>&1
@@ -310,7 +309,7 @@ nginx_setup(){
 	        location /.well-known/acme-challenge    { try_files \$uri \$uri/ =404; }
 	        location /.well-known/pki-validation    { try_files \$uri \$uri/ =404; }
 	        return 301 /index.php\$request_uri;
-	
+	    }
 	    location ~ ^/(?:build|tests|config|lib|3rdparty|templates|data)(?:$|/)  { return 404; }
 	    location ~ ^/(?:\.|autotest|occ|issue|indie|db_|console)                { return 404; }
 	    location ~ \.php(?:$|/) {
@@ -328,20 +327,24 @@ nginx_setup(){
 	        fastcgi_pass php-handler;
 	        fastcgi_intercept_errors on;
 	        fastcgi_request_buffering off;
-	        fastcgi_max_temp_file_size 0
+	        fastcgi_max_temp_file_size 0 ;
+	    }
 	    location ~ \.(?:css|js|mjs|svg|gif|png|jpg|ico|wasm|tflite|map)$ {
 	        try_files \$uri /index.php\$request_uri;
 	        add_header Cache-Control "public, max-age=15778463, \$asset_immutable";
 	        access_log off;     # Optional: Don't log access to assets
-	        location ~ \.wasm$ {
-	            default_type application/wasm;
-	
+	    }
+	    location ~ \.wasm$ {
+	        default_type application/wasm;
+	    }
 	    location ~ \.woff2?$ {
 	        try_files \$uri /index.php\$request_uri;
 	        expires 7d;
-	        access_log off        
+	        access_log off ;
+	    }        
 	    location /remote {
-	        return 301 /remote.php\$request_uri        
+	        return 301 /remote.php\$request_uri;
+	    }
 	    location / {
 	        try_files \$uri \$uri/ /index.php\$request_uri;
 	    }
@@ -412,8 +415,8 @@ apache_setup(){
 	        Header always set Strict-Transport-Security "max-age=15552000; includeSubDomains"
 	    </IfModule>
 
-	    ErrorLog ${webserver_log_dir}/error.log
-	    CustomLog ${webserver_log_dir}/access.log combined
+	    ErrorLog ${WEBSERVER_LOG_DIR}/error.log
+	    CustomLog ${WEBSERVER_LOG_DIR}/access.log combined
 	</VirtualHost>
 	EOF
 
@@ -439,7 +442,7 @@ apache_setup(){
 
 if [[ $ID_LIKE == "debian" ]] || [[ $ID == "debian" ]];  then
     PHP_SOCK_PATH=/var/run/php/php$VERSION-fpm.sock
-    BASE_PACKAGES=(mariadb-server cron redis redis-server wget unzip libmagickcore-6.q16-6-extra php$VERSION-{ctype,curl,dom,fileinfo,fpm,gd,mbstring,memcached,posix,redis,simplexml,xmlreader,xmlwriter,zip,mysql,bz2,intl,ldap,smbclient,bcmath,gmp,exif,apcu,imagick,cli})
+    BASE_PACKAGES=(mariadb-server cron redis redis-server wget unzip php$VERSION php$VERSION-{ctype,curl,dom,fileinfo,fpm,gd,mbstring,memcached,posix,redis,simplexml,xmlreader,xmlwriter,zip,mysql,bz2,intl,ldap,smbclient,bcmath,gmp,exif,apcu,imagick,cli})
     WEB_USER=www-data
     PHP_PATH=/etc/php/$VERSION/fpm
     FPM_PATH=/etc/php/$VERSION/fpm/pool.d
