@@ -180,14 +180,11 @@ fail2ban_setup(){
     echo "Fail2ban installed and configured"
 }
 
-optional_optimization(){
-    sed -i.bak  "$ i\ \ 'default_phone_region' => 'US',\n\ \ 'maintenance_window_start' => ""6"",\n\ \ 'memcache.local' => ""'\\\\OC\\\\Memcache\\\\APCu'"",\n\ \ 'memcache.distributed' => ""'\\\\OC\\\\Memcache\\\\Redis'"",\n\ \ 'memcache.locking' => ""'\\\\OC\\\\Memcache\\\\Redis'""," $ROOT_DIR/config/config.php
-    sed -i.bak  "$ i\ \ 'redis' => [\n\t 'host' => ""'localhost'"",\n\t 'port' => ""6379"",\n]""," $ROOT_DIR/config/config.php
-    sed -i 's/\\/\\\\/g' $ROOT_DIR/config/config.php
+caching(){
+    sed -i.bak  "$ i\ \ 'memcache.local' => ""'\\\\OC\\\\Memcache\\\\APCu'"",\n\ \ 'memcache.distributed' => ""'\\\\OC\\\\Memcache\\\\Redis'"",\n\ \ 'memcache.locking' => ""'\\\\OC\\\\Memcache\\\\Redis'""," $ROOT_DIR/config/config.php
+    sed -i  "$ i\ \ 'redis' => [\n\t 'host' => ""'localhost'"",\n\t 'port' => ""6379"",\n  ]""," $ROOT_DIR/config/config.php
 
     systemctl enable --now redis-server > /dev/null 2>&1
-
-    echo "Enjoy your new Nextcloud at https://$SERVERNAME!"
 }
 
 mysql_setup(){
@@ -222,6 +219,8 @@ nc_unattended_install(){
 	--database-user $DB_USER --database-pass $DB_PASS \
 	--database-host localhost --data-dir $NCDATA_DIR \
 	--admin-user $NC_USER --admin-pass $NC_PASS
+
+	sed -i.bak "$ i\ \ 'default_phone_region' => 'US',\n\ \ 'maintenance_window_start' => '6'," $ROOT_DIR/config/config.php
 }
 
 selinux_config(){
@@ -550,11 +549,11 @@ pause "Press [ENTER] to continue..."
 
 # Default Yes to question
 
-read -p "Setup Memcache/Redis and fix Default Phone Region Error (Y/n)"
+read -p "Setup Memcache/Redis (Y/n)"
 if [[ $REPLY =~ ^[Nn]$ ]]; then
     echo "No to caching selected"
 else
-    optional_optimization
+    caching
 fi
 
 read -p "Setup fail2ban (Y/n)"
