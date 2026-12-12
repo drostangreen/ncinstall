@@ -72,12 +72,12 @@ pause(){
 }
 
 cron_setup(){
-    crontabs_dir=/var/spool/cron/crontabs
+    crontabs_dir=/etc/cron.d
 
-    echo "*/5 * * * * php --define apc.enable_cli=1 -f $ROOT_DIR/cron.php" > $CRONTABS_DIR/$WEB_USER
+    echo "*/5 * * * * $WEB_USER php --define apc.enable_cli=1 -f $ROOT_DIR/cron.php" > $CRONTABS_DIR/nextcloud
 
-    chown $WEB_USER:crontab $CRONTABS_DIR/$WEB_USER
-    chmod 600 $CRONTABS_DIR/$WEB_USER
+    chown root:root $CRONTABS_DIR/nextcloud
+    chmod 644 $CRONTABS_DIR/nextcloud
 }
 
 deb_repo(){
