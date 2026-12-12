@@ -489,7 +489,12 @@ while [ "$1" != "" ]; do
 
     -s | --ssl-valid-days)
         shift
-        SSL_DAYS=$1
+        if [[ "$1" =~ ^[0-9]+$ ]]; then
+            SSL_DAYS=$1
+        else
+            echo "Error: Must be a positive number. i.e. 3650"
+            exit 1
+        fi
         ;;
     
     *)
