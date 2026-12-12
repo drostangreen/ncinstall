@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 
 . /etc/os-release
+[ -f .env ] && source .env
 
 if [ -f /etc/timezone ]; then
     TIMEZONE=$(cat /etc/timezone)
@@ -11,7 +12,6 @@ else
     TIMEZONE=$(find /usr/share/zoneinfo -type f ! -name 'posixrules' \
          -exec md5sum {} + | grep "^$hash" | head -n1 | sed 's@.*/zoneinfo/@@')
 fi   
-[ -f .env ] && source .env
 
 # PHP Version
 VERSION="${VERSION:-8.5}"
@@ -39,7 +39,6 @@ NCDATA_DIR="${NCDATA_DIR:-$ROOT_DIR/nextcloud/data}"
 CACHING=false
 FAIL2BAN=false
 
-
 set -e
 
 Help(){
@@ -54,7 +53,7 @@ Help(){
 	echo "-c | --caching                   *OPTIONAL* Setup caching for performance"
 	echo "-f | --fail2ban                  *OPTIONAL* Setup fail2ban for security"
     echo "-s | --ssl-valid-days [ DAYS ]   set the days for ssl validity"
-    echo "-h    show help"
+    echo "-h | --help					   show help"
 }
 
 Error(){
@@ -69,7 +68,7 @@ pause(){
 cron_setup(){
     crontabs_dir=/etc/cron.d
 
-    echo "*/5 * * * * $WEB_USER php --define apc.enable_cli=1 -f $ROOT_DIR/cron.php" > $CRONTABS_DIR/nextcloud
+    echo "Creating cronjob to run every 5 minutes"; echo "*/5 * * * * $WEB_USER php --define apc.enable_cli=1 -f $ROOT_DIR/cron.php" > $CRONTABS_DIR/nextcloud
 
     chown root:root $CRONTABS_DIR/nextcloud
     chmod 644 $CRONTABS_DIR/nextcloud
@@ -97,8 +96,8 @@ base_php(){
         echo "Setting PHP to version $VERSION"; dnf module enable php:remi-$VERSION -y > /dev/null 2>&1
         echo "Installing Base"; dnf install -y $WEBSERVER ${BASE_PACKAGES[*]} > /dev/null 2>&1
     fi
-    echo "Enabling Services"
-    systemctl enable --now $WEBSERVER mariadb > /dev/null 2>&1
+    
+	echo "Enabling Services"; systemctl enable --now $WEBSERVER mariadb > /dev/null 2>&1
 }
 
 php_config(){
@@ -126,9 +125,7 @@ ssl_create(){
 	
 	# Generate Self Signed Certs, Uncomment to create a Diffie Helman
     openssl req -newkey rsa:4096 -x509 -sha256 -days $SSL_DAYS -nodes -out $CERT_PATH/nextcloudcrt.pem -keyout $KEY_PATH/nextcloud.key -subj "/C=US/ST=/L=/O=/OU=/CN=$SERVERNAME" > /dev/null 2>&1
-    if [[ $DHPARAM == true ]]; then
-        openssl dhparam -out $CERT_PATH/dhparam.pem 4096 > /dev/null 2>&1
-    fi
+    [ $DHPARAM == true ] && openssl dhparam -out $CERT_PATH/dhparam.pem 4096 > /dev/null 2>&1
 }
 
 fail2ban_setup(){
@@ -194,7 +191,6 @@ mysql_setup(){
 	-- make changes immediately
 	FLUSH PRIVILEGES;
 	EOF
-
 
 	# Create a database with a user, grant privileges
 	mysql --user=root --password=password <<-EOF
@@ -434,11 +430,6 @@ elif [[ $ID_LIKE == "rhel centos fedora" ]]; then
     elif [[ $ID == "fedora" ]]; then   
         ADD_REPO=fedora_repo
     fi
-fi
-
-if [[ $# -eq 0 ]]; then
-    Help
-    exit 1
 fi
 
 while [ "$1" != "" ]; do
