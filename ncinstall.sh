@@ -108,9 +108,11 @@ base_php(){
 
 php_config(){
     # configure php ini file, set normal params then setup for memcache
-
     echo "Backup php.ini file then modify"; sed -i.bak "s|^memory_limit = .*|memory_limit = 512M|;s|^upload_max_filesize = .*|upload_max_filesize = 500M|;s|^post_max_size = .*|post_max_size = 500M|;s|^max_execution_time = .*|max_execution_time = 300|;s|\;date.timezone =|date.timezone = $TIMEZONE|" $PHP_PATH/php.ini
     sed -i "s/^;opcache\.enable=.*/opcache\.enable=1/;s/^;opcache\.interned_strings_buffer=.*/opcache\.interned_strings_buffer=20/;s/^;opcache\.max_accelerated_files=.*/opcache\.max_accelerated_files=10000/;s/^;opcache\.memory_consumption=.*/opcache.memory_consumption=128/;s/^;opcache\.save_comments=.*/opcache.save_comments=1/;s/^;opcache\.revalidate_freq=.*/opcache.revalidate_freq=1/;s|^;open_basedir.*|open_basedir = $ROOT_DIR:$LOG_DIR:/dev/urandom:/tmp|" $PHP_PATH/php.ini
+	# configure php-fpm.ini
+	sed -i.bak '/env\[/s/^;//g' $FPM_PATH/www.conf
+    sed -i 's/pm\.max_children =.*/pm\.max_children = 120/;s/pm\.start_servers =.*/pm\.start_servers = 12/;s/pm\.min_spare_servers =.*/pm\.min_spare_servers = 6/;s/pm\.max_spare_servers =.*/pm\.max_spare_servers = 18/' $FPM_PATH/www.conf
 }
 
 nextcloud_install(){
@@ -219,7 +221,8 @@ nc_unattended_install(){
 }
 
 selinux_config(){
-    semanage fcontext -a -t httpd_sys_rw_content_t "$ROOT_DIR/config(/.*)?"
+    semanage fcontext -a -t httpd_sys_rw_content_t "$NCDATA_DIR(/.*)?"
+	semanage fcontext -a -t httpd_sys_rw_content_t "$ROOT_DIR/config(/.*)?"
     semanage fcontext -a -t httpd_sys_rw_content_t "$ROOT_DIR/apps(/.*)?"
     semanage fcontext -a -t httpd_sys_rw_content_t "$ROOT_DIR/.htaccess"
     semanage fcontext -a -t httpd_sys_rw_content_t "$ROOT_DIR/.user.ini"
@@ -229,6 +232,7 @@ selinux_config(){
 
     setsebool -P httpd_can_network_connect on
     setsebool -P httpd_execmem 1
+	setsebool -P httpd_can_sendmail on
 }
 
 nginx_setup(){
@@ -257,7 +261,7 @@ nginx_setup(){
 	    root $ROOT_DIR;
 	    ssl_certificate     $CERT_PATH/nextcloudcrt.pem ;
 	    ssl_certificate_key $KEY_PATH/nextcloud.key ;
-	    #ssl_dhparam $CERT_PATH/dhparam.pem ;
+	    #ssl_dhparam 		 $CERT_PATH/dhparam.pem ;
 	    client_max_body_size 512M;
 	    client_body_timeout 300s;
 	    fastcgi_buffers 64 4K;
@@ -336,22 +340,16 @@ nginx_setup(){
 	}
 	EOF
 
-	if [ -f $CERT_PATH/dhparam.pem ];
-	then
+	if [ -f $CERT_PATH/dhparam.pem ]; then
 		sed -i '/ssl_dhparam.*/s/#//g' /etc/nginx/conf.d/nextcloud.conf
-	fi 
+	fi
 
 	php_config
-	sed -i.bak '/env\[/s/^;//g' $FPM_PATH/www.conf
-	sed -i 's/pm\.max_children =.*/pm\.max_children = 120/;s/pm\.start_servers =.*/pm\.start_servers = 12/;s/pm\.min_spare_servers =.*/pm\.min_spare_servers = 6/;s/pm\.max_spare_servers =.*/pm\.max_spare_servers = 18/' $FPM_PATH/www.conf
 
 	if [[ $ID_LIKE == "rhel centos fedora" ]]; then
 		sed -i "s/user =.*/user = $WEB_USER/;s/group =.*/group = $WEB_USER/" $FPM_PATH/www.conf
-		
-		chgrp -R nginx /var/lib/php/{opcache,session,wsdlcache}
-		semanage fcontext -a -t httpd_sys_rw_content_t "$ROOT_DIR/data(/.*)?"
+		chgrp -R $WEB_USER /var/lib/php/{opcache,session,wsdlcache}
 		selinux_config
-		chcon -t httpd_sys_rw_content_t $ROOT_DIR -R
 		setfacl -R -m u:nginx:rwx /var/lib/php/opcache/
 		setfacl -R -m u:nginx:rwx /var/lib/php/session/
 		setfacl -R -m u:nginx:rwx /var/lib/php/wsdlcache
@@ -363,23 +361,16 @@ nginx_setup(){
 }
 
 apache_setup(){
-    if [[ $ID_LIKE == "rhel centos fedora" ]]; then
-        dnf install -y mod_ssl > /dev/null 2>&1
-    fi
-
     cat <<- EOF > $APACHE_site_dir/nextcloud.conf
 	<VirtualHost *:80>
 	    DocumentRoot $ROOT_DIR
 	    ServerName $SERVERNAME
-
 	    Redirect permanent / https://$SERVERNAME
-
 	</VirtualHost>
 
 	<VirtualHost *:443>
 	    ServerName $SERVERNAME
 	    DocumentRoot $ROOT_DIR
-
 
 	    SSLEngine on
 	    SSLCertificateFile $CERT_PATH/nextcloudcrt.pem
@@ -405,9 +396,11 @@ apache_setup(){
 	</VirtualHost>
 	EOF
 
+	if [ -f $CERT_PATH/dhparam.pem ]; then
+		cat $CERT_PATH/dhparam.pem >> $CERT_PATH/nextcloudcrt.pem
+	fi
+
     php_config
-    sed -i.bak '/env\[/s/^;//g' $FPM_PATH/www.conf
-    sed -i 's/pm\.max_children =.*/pm\.max_children = 120/;s/pm\.start_servers =.*/pm\.start_servers = 12/;s/pm\.min_spare_servers =.*/pm\.min_spare_servers = 6/;s/pm\.max_spare_servers =.*/pm\.max_spare_servers = 18/' $FPM_PATH/www.conf
 
 
     if [[ $ID_LIKE == "debian" ]] || [[ $ID == "debian" ]]; then
@@ -465,6 +458,7 @@ while [ "$1" != "" ]; do
             WEB_USER=apache
             WEBSERVER_LOG_DIR=/var/log/httpd
             APACHE_SITE_DIR=/etc/httpd/conf.d
+			BASE_PACKAGES+=("mod_ssl")
         fi
         ;;
     -n | --nginx)
