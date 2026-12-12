@@ -47,19 +47,14 @@ Help(){
     echo
     echo "Default options: ssl validity days of 3650"
     echo "options:"
-    echo "-a    sets apache as the web server"
-    echo "-n    sets nginx as the web server"
-    echo "-d    create Diffie-Hellman Parameter key *WARNING* this can take a long time"
-    echo "-s    set the days for ssl validity"
+    echo "-a | --apache                    sets apache as the web server"
+    echo "-n | --nginx                     sets nginx as the web server"
+    echo "-d | --dhparam-file              create Diffie-Hellman Parameter key" 
+	echo "                                    *WARNING* this can take a long time"
+	echo "-c | --caching                   *OPTIONAL* Setup caching for performance"
+	echo "-f | --fail2ban                  *OPTIONAL* Setup fail2ban for security"
+    echo "-s | --ssl-valid-days [ DAYS ]   set the days for ssl validity"
     echo "-h    show help"
-    echo
-    echo '######################################################'
-    echo "long options:"
-    echo "--apache              sets apache2 as the web server"
-    echo "--nginx               sets nginx as the web server"
-    echo "--dhparam-file        create Diffie-Hellman Parameter key"
-    echo "--ssl-valid-days      set the days for ssl validity"
-    echo "--help                show help"
 }
 
 Error(){
@@ -508,10 +503,8 @@ done
 
 ################## Begining of Script ##################
 
-if [ "$EUID" -ne 0 ]
-  then echo "Please run as root"; Help
-  exit 1
-fi
+[ "$(id -u)" -ne 0 ] && echo "INVALID: Must run as root" && Help && exit 1
+[[ ! -v WEBSERVER ]] && echo "Please select a webserver to use." && Help && exit 1
 
 if [[ $ID_LIKE == "debian" ]] || [[ $ID == "debian" ]]; then
     echo "Updating repos"; apt update > /dev/null 2>&1
