@@ -35,6 +35,9 @@ NC_PASS="${NC_PASS:-password}"
 LOG_DIR="${LOG_DIR:-/var/log/nextcloud}"
 NCDATA_DIR="${NCDATA_DIR:-$ROOT_DIR/nextcloud/data}"
 
+# Defaults for optional upgrades
+CACHING=false
+
 
 set -e
 
@@ -432,7 +435,7 @@ apache_setup(){
 
 if [[ $ID_LIKE == "debian" ]] || [[ $ID == "debian" ]];  then
     PHP_SOCK_PATH=/var/run/php/php$VERSION-fpm.sock
-    BASE_PACKAGES=(mariadb-server cron redis redis-server wget unzip php$VERSION php$VERSION-{ctype,curl,dom,fileinfo,fpm,gd,mbstring,memcached,posix,redis,simplexml,xmlreader,xmlwriter,zip,mysql,bz2,intl,ldap,smbclient,bcmath,gmp,exif,apcu,imagick,cli})
+    BASE_PACKAGES=(mariadb-server cron wget unzip php$VERSION php$VERSION-{ctype,curl,dom,fileinfo,fpm,gd,mbstring,memcached,posix,redis,simplexml,xmlreader,xmlwriter,zip,mysql,bz2,intl,ldap,smbclient,bcmath,gmp,exif,apcu,imagick,cli})
     WEB_USER=www-data
     PHP_PATH=/etc/php/$VERSION/fpm
     FPM_PATH=/etc/php/$VERSION/fpm/pool.d
@@ -442,7 +445,7 @@ if [[ $ID_LIKE == "debian" ]] || [[ $ID == "debian" ]];  then
     fi
 elif [[ $ID_LIKE == "rhel centos fedora" ]]; then
     PHP_SOCK_PATH=/run/php-fpm/www.sock
-    BASE_PACKAGES=(mariadb-server redis cron wget unzip php php-{ctype,curl,dom,fileinfo,gd,json,libxml,mbstring,openssl,posix,session,simplexml,xmlreader,xmlwriter,zip,zlib,mysql,bz2,intl,ldap,smbclient,bcmath,gmp,exif,apcu,imagick,cli})
+    BASE_PACKAGES=(mariadb-server cron wget unzip php php-{ctype,curl,dom,fileinfo,gd,json,libxml,mbstring,openssl,posix,session,simplexml,xmlreader,xmlwriter,zip,zlib,mysql,bz2,intl,ldap,smbclient,bcmath,gmp,exif,apcu,imagick,cli})
     PHP_PATH=/etc
     FPM_PATH=/etc/php-fpm.d
     FPM_PACKAGE=php-fpm
@@ -483,6 +486,15 @@ while [ "$1" != "" ]; do
     -d | --dhparam-file)
         DHPARAM=true
         ;;
+
+	- c | --caching)
+		CACHING=TRUE
+		if [[ $ID_LIKE == "debian" ]] || [[ $ID == "debian" ]];  then
+            BASE_PACKAGES+=("php$VERSION-apcu" "redis")
+        elif [[ $ID_LIKE == "rhel centos fedora" ]]; then
+            BASE_PACKAGES+=("php-pecl-apcu" "redis")
+        fi
+		;;
 
 
     -h | --help)
@@ -540,6 +552,8 @@ cron_setup
 # Autoconfig for Nextcloud
 nc_unattended_install
 
+[ "$CACHING" = true ] && CACHING
+
 echo "Finish installing nexctloud at https://$SERVERNAME"
 echo "You will either select to install recommended apps or skip for most minimal setup"
 echo "First login is automatic"
@@ -548,13 +562,6 @@ echo "Password: $NC_PASS"
 pause "Press [ENTER] to continue..."
 
 # Default Yes to question
-
-read -p "Setup Memcache/Redis (Y/n)"
-if [[ $REPLY =~ ^[Nn]$ ]]; then
-    echo "No to caching selected"
-else
-    caching
-fi
 
 read -p "Setup fail2ban (Y/n)"
 if [[ $REPLY =~ ^[Nn]$ ]]; then
