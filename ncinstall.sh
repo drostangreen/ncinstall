@@ -37,6 +37,7 @@ NCDATA_DIR="${NCDATA_DIR:-$ROOT_DIR/nextcloud/data}"
 
 # Defaults for optional upgrades
 CACHING=false
+FAIL2BAN=false
 
 
 set -e
@@ -134,13 +135,6 @@ ssl_create(){
 }
 
 fail2ban_setup(){
-    if [[ $ID_LIKE == "debian" ]] || [[ $ID == "debian" ]]; then
-        echo "Installing Fail2ban"; apt install -y fail2ban > /dev/null 2>&1
-    elif [[ $ID_LIKE == "rhel centos fedora" ]]; then
-        echo "Installing Fail2ban"; dnf install -y fail2ban > /dev/null 2>&1
-
-    fi
-
     # Create Filter
 	cat <<- EOF > /etc/fail2ban/filter.d/nextcloud.conf
 	[Definition]
@@ -167,9 +161,7 @@ fail2ban_setup(){
     # Add logging
     echo "Setup logging"; sed -i.bak  "$ i\ \ 'logfile' => '$LOG_DIR/nextcloud.log',\n\ \ 'loglevel' => 2," $ROOT_DIR/config/config.php
 
-	if [ -d $LOG_DIR ]; then
-		echo "$LOG_DIR already exists"
-	else
+	if [ ! -d $LOG_DIR ]; then
 		echo "Create $LOG_DIR"
 		mkdir $LOG_DIR > /dev/null 2>&1
 		chown www-data:www-data $LOG_DIR > /dev/null 2>&1
@@ -496,6 +488,10 @@ while [ "$1" != "" ]; do
         fi
 		;;
 
+	-f | --fail2ban)
+		FAIL2BAN=true
+		BASE_PACKAGES+=("fail2ban")
+		;;
 
     -h | --help)
         Help # run Help function
@@ -552,22 +548,10 @@ cron_setup
 # Autoconfig for Nextcloud
 nc_unattended_install
 
+# Optional upgrades
 [ "$CACHING" = true ] && caching
+[ "$FAIL2BAN" = true ] && fail2ban_setup
 
-echo "Finish installing nexctloud at https://$SERVERNAME"
-echo "You will either select to install recommended apps or skip for most minimal setup"
-echo "First login is automatic"
+echo "Enjoy your new Nextcloud server at: https://$SERVERNAME"
 echo "Username: $NC_USER"
 echo "Password: $NC_PASS"
-pause "Press [ENTER] to continue..."
-
-# Default Yes to question
-
-read -p "Setup fail2ban (Y/n)"
-if [[ $REPLY =~ ^[Nn]$ ]]; then
-    echo "Enjoy your new Nextcloud at https://$SERVERNAME!"
-    exit
-else
-    fail2ban_setup
-    echo "Enjoy your new Nextcloud at https://$SERVERNAME!"
-fi
