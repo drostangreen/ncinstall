@@ -487,7 +487,7 @@ while [ "$1" != "" ]; do
         DHPARAM=true
         ;;
 
-	- c | --caching)
+	-c | --caching)
 		CACHING=TRUE
 		if [[ $ID_LIKE == "debian" ]] || [[ $ID == "debian" ]];  then
             BASE_PACKAGES+=("php$VERSION-apcu" "redis")
@@ -552,7 +552,7 @@ cron_setup
 # Autoconfig for Nextcloud
 nc_unattended_install
 
-[ "$CACHING" = true ] && CACHING
+[ "$CACHING" = true ] && caching
 
 echo "Finish installing nexctloud at https://$SERVERNAME"
 echo "You will either select to install recommended apps or skip for most minimal setup"
