@@ -411,7 +411,7 @@ apache_setup(){
 
 if [[ $ID_LIKE == "debian" ]] || [[ $ID == "debian" ]];  then
     PHP_SOCK_PATH=/var/run/php/php$VERSION-fpm.sock
-    BASE_PACKAGES=(mariadb-server cron wget unzip php$VERSION php$VERSION-{ctype,curl,dom,fileinfo,fpm,gd,mbstring,memcached,posix,redis,simplexml,xmlreader,xmlwriter,zip,mysql,bz2,intl,ldap,smbclient,bcmath,gmp,exif,apcu,imagick,cli})
+    BASE_PACKAGES=(mariadb-server php$VERSION php$VERSION-{ctype,curl,dom,fileinfo,fpm,gd,mbstring,memcached,posix,redis,simplexml,xmlreader,xmlwriter,zip,mysql,bz2,intl,ldap,smbclient,bcmath,gmp,exif,apcu,imagick,cli})
     WEB_USER=www-data
     PHP_PATH=/etc/php/$VERSION/fpm
     FPM_PATH=/etc/php/$VERSION/fpm/pool.d
@@ -421,7 +421,7 @@ if [[ $ID_LIKE == "debian" ]] || [[ $ID == "debian" ]];  then
     fi
 elif [[ $ID_LIKE == "rhel centos fedora" ]]; then
     PHP_SOCK_PATH=/run/php-fpm/www.sock
-    BASE_PACKAGES=(mariadb-server cron wget unzip php php-{ctype,curl,dom,fileinfo,gd,json,libxml,mbstring,openssl,posix,session,simplexml,xmlreader,xmlwriter,zip,zlib,mysql,bz2,intl,ldap,smbclient,bcmath,gmp,exif,apcu,imagick,cli})
+    BASE_PACKAGES=(mariadb-server php php-{ctype,curl,dom,fileinfo,gd,json,libxml,mbstring,openssl,posix,session,simplexml,xmlreader,xmlwriter,zip,zlib,mysql,bz2,intl,ldap,smbclient,bcmath,gmp,exif,apcu,imagick,cli})
     PHP_PATH=/etc
     FPM_PATH=/etc/php-fpm.d
     FPM_PACKAGE=php-fpm
@@ -504,9 +504,9 @@ done
 
 if [[ $ID_LIKE == "debian" ]] || [[ $ID == "debian" ]]; then
     echo "Updating repos"; apt update > /dev/null 2>&1
-    echo "Installing Prereqs for PHP"; apt install -y ca-certificates apt-transport-https software-properties-common gnupg2 > /dev/null 2>&1
+    echo "Installing Prereqs for PHP"; apt install -y ca-certificates apt-transport-https gnupg2 cron wget curl unzip > /dev/null 2>&1
 elif [[ $ID_LIKE == "rhel centos fedora" ]]; then
-    echo "Installing Prereqs for PHP"; dnf install -y  acl yum-utils unzip curl wget bash-completion policycoreutils-python-utils mlocate bzip2 > /dev/null 2>&1
+    echo "Installing Prereqs for PHP"; dnf install -y  acl cron wget curl unzip yum-utils curl bash-completion policycoreutils-python-utils mlocate bzip2 > /dev/null 2>&1
 else
     echo "Unsupported Distro"
     echo "Must be Debian or RedHat based distro"
