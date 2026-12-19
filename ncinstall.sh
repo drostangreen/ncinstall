@@ -214,21 +214,21 @@ caching(){
 mysql_setup(){
 	log "INFO" "Start MariaDB setup"
 	log "DEBUG" "Run through mariadb-secure-install"; mysql -sfu root <<-EOF
-	-- set root password
-	UPDATE mysql.user SET Password=PASSWORD('$DB_ROOT_PASS') WHERE User='root';
-	-- delete anonymous users
-	DELETE FROM mysql.user WHERE User='';
-	-- delete remote root capabilities
-	DELETE FROM mysql.user WHERE User='root' AND Host NOT IN ('localhost', '127.0.0.1', '::1');
-	-- drop database 'test'
+	-- Set root password
+	ALTER USER 'root'@'localhost' IDENTIFIED BY '${DB_ROOT_PASS}';
+	-- Remove anonymous users
+	DROP USER IF EXISTS ''@'localhost';
+	DROP USER IF EXISTS ''@'%';
+	-- Delete remote root capabilities
+	DROP USER IF EXISTS 'root'@'%';
+	-- Remove database 'test'
 	DROP DATABASE IF EXISTS test;
-	-- also make sure there are lingering permissions to it
+	-- Remove lingering 'test' database permissions
 	DELETE FROM mysql.db WHERE Db='test' OR Db='test\\_%';
-	-- make changes immediately
 	FLUSH PRIVILEGES;
 	EOF
 
-	log "DEBUG" "Create database and user"; mysql --user=root --password=password <<-EOF
+	log "DEBUG" "Create database and user"; mysql --user=root --password=$DB_ROOT_PASS <<-EOF
 	CREATE DATABASE ${DB_NAME};
 	CREATE USER '${DB_USER}'@'localhost' IDENTIFIED BY '${DB_PASS}';
 	GRANT ALL ON ${DB_NAME}.* TO '${DB_USER}'@'localhost';
