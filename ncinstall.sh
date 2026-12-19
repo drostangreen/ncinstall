@@ -51,10 +51,12 @@ Help(){
     echo "Setups up Nextcloud" >&3
     echo >&3
     echo "Default options: ssl validity days of 3650" >&3
+	echo "                 Diffie-Hellman Parameter size 2048" >&3
     echo "options:" >&3
     echo "-a | --apache                    sets apache as the web server" >&3
     echo "-n | --nginx                     sets nginx as the web server" >&3
-    echo "-d | --dhparam-file              create Diffie-Hellman Parameter key" >&3
+    echo "-d | --dhparam-file   [ SIZE ]   create Diffie-Hellman Parameter key" >&3
+	echo "                                    *OPTIONAL* 4096 bit key is possible" >&3
 	echo "                                    *WARNING* this can take a long time" >&3
 	echo "-c | --caching                   *OPTIONAL* Setup caching for performance" >&3
 	echo "-f | --fail2ban                  *OPTIONAL* Setup fail2ban for security" >&3
@@ -155,8 +157,11 @@ ssl_create(){
 	[ ! -d $KEY_PATH ] && [[ $ID_LIKE == "rhel centos fedora" ]] && { ln -s /etc/pki/tls/private $KEY_PATH; log "DEBUG" "Create folder to store private key"; }
 	
 	# Generate Self Signed Certs, Uncomment to create a Diffie Helman
-    log "INFO" "Create self signed certificate"; openssl req -newkey rsa:4096 -x509 -sha256 -days $SSL_DAYS -nodes -out $CERT_PATH/nextcloudcrt.pem -keyout $KEY_PATH/nextcloud.key -subj "/C=US/ST=/L=/O=/OU=/CN=$SERVERNAME"
-    [ $DHPARAM == true ] && { log "DEBUG" "Diffie-Hellman Parameter key created"; openssl dhparam -out $CERT_PATH/dhparam.pem 4096; }
+    log "INFO" "Create self signed certificate"; openssl req -quiet -newkey rsa:4096 -x509 -sha256 -days $SSL_DAYS -nodes -out $CERT_PATH/nextcloudcrt.pem -keyout $KEY_PATH/nextcloud.key -subj "/C=US/CN=$SERVERNAME"
+    if [ "$DHPARAM" == true ]; then
+		log "DEBUG" "Diffie-Hellman Parameter key created"; openssl dhparam -out $CERT_PATH/dhparam.pem -quiet $DHPARAM_SIZE & 
+		DH_PID=$!
+	fi
 	log "INFO" "Self Signed Certificate created and complete"
 }
 
@@ -373,10 +378,6 @@ nginx_setup(){
 	}
 	EOF
 
-	if [ -f $CERT_PATH/dhparam.pem ]; then
-		sed -i '/ssl_dhparam.*/s/#//g' /etc/nginx/conf.d/nextcloud.conf
-	fi
-
 	php_config
 
 	if [[ $ID_LIKE == "rhel centos fedora" ]]; then
@@ -389,7 +390,12 @@ nginx_setup(){
 		setfacl -R -m u:nginx:rwx /var/lib/php/wsdlcache
 		log "DEBUG" "SELinux for Nginx config complete"
 	fi
-
+	
+	if [ "$DHPARAM" == true ]; then
+		log "INFO" "Waiting for DHPARAM file to be created"; wait "$DH_PID"
+		sed -i '/ssl_dhparam.*/s/#//g' /etc/nginx/conf.d/nextcloud.conf
+	fi
+	
 	log "DEBUG" "Start and enable $FPM_PACKAGE"; systemctl enable --now $FPM_PACKAGE >/dev/null 2>&1
 	log "DEBUG" "Restart nginx and $FPM_PACKAGE"; systemctl restart nginx $FPM_PACKAGE >/dev/null 2>&1
 	log "INFO" "Nginx setup complete"
@@ -432,11 +438,6 @@ apache_setup(){
 	</VirtualHost>
 	EOF
 
-	if [ -f $CERT_PATH/dhparam.pem ]; then
-		log "DEBUG" "Combine dhparam.pem cert into the certificate"
-		cat $CERT_PATH/dhparam.pem >> $CERT_PATH/nextcloudcrt.pem
-	fi
-
     php_config
 
 
@@ -450,8 +451,14 @@ apache_setup(){
     elif [[ $ID_LIKE == "rhel centos fedora" ]]; then
         selinux_config
     fi
-
-    log "DEBUG" "Start and enable $FPM_PACKAGE"; systemctl enable --now $FPM_PACKAGE >/dev/null 2>&1
+	
+	if [ "$DHPARAM" == true ]; then
+		log "INFO" "Waiting for DHPARAM file to be created"; wait "$DH_PID"
+		log "DEBUG" "Combine dhparam.pem cert into the certificate"
+		cat $CERT_PATH/dhparam.pem >> $CERT_PATH/nextcloudcrt.pem
+	fi
+    
+	log "DEBUG" "Start and enable $FPM_PACKAGE"; systemctl enable --now $FPM_PACKAGE >/dev/null 2>&1
     log "DEBUG" "Restart apache and $FPM_PACKAGE"; systemctl restart $APACHE $FPM_PACKAGE >/dev/null 2>&1
 }
 
@@ -503,6 +510,11 @@ while [ "$1" != "" ]; do
 
     -d | --dhparam-file)
         DHPARAM=true
+		DHPARAM_SIZE=2048
+        if [[ "$2" =~ ^[0-9]+$ ]]; then
+            shift
+            DHPARAM_SIZE=$1
+        fi
         ;;
 
 	-c | --caching)
@@ -563,14 +575,14 @@ fi
 
 base_php
 
+# Generate Self Signed Certs, Uncomment to create a Diffie Helman
+ssl_create
+
 # Create a database with a user, grant privileges
 mysql_setup
 
 # Download, Extract and place nextcloud
 nextcloud_install
-
-# Generate Self Signed Certs, Uncomment to create a Diffie Helman
-ssl_create
 
 ${WEBSERVER}_setup
 
