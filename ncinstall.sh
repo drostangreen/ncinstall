@@ -13,8 +13,12 @@ else
          -exec md5sum {} + | grep "^$hash" | head -n1 | sed 's@.*/zoneinfo/@@')
 fi   
 
+# Log verbosity options - Default to INFO
+LOG_LEVEL="${LOG_LEVEL:-INFO}"
+LOG_FILE="./ncinstall_output.log"
+
 # PHP Version
-VERSION="${VERSION:-8.5}"
+VERSION_NUMBER="${VERSION_NUMBER:-8.5}"
 
 # Webserver Vars
 SERVERNAME="${SERVERNAME:-nextcloud.example.com}"
@@ -39,27 +43,51 @@ NCDATA_DIR="${NCDATA_DIR:-$ROOT_DIR/nextcloud/data}"
 CACHING=false
 FAIL2BAN=false
 
-set -e
+exec 3>&1
+exec 1>>"$LOG_FILE" 2> >(tee -a "$LOG_FILE" >&3)
+set -Ee
 
 Help(){
-    echo "Setups up Nextcloud"
-    echo
-    echo "Default options: ssl validity days of 3650"
-    echo "options:"
-    echo "-a | --apache                    sets apache as the web server"
-    echo "-n | --nginx                     sets nginx as the web server"
-    echo "-d | --dhparam-file              create Diffie-Hellman Parameter key" 
-	echo "                                    *WARNING* this can take a long time"
-	echo "-c | --caching                   *OPTIONAL* Setup caching for performance"
-	echo "-f | --fail2ban                  *OPTIONAL* Setup fail2ban for security"
-    echo "-s | --ssl-valid-days [ DAYS ]   set the days for ssl validity"
-    echo "-h | --help					   show help"
+    echo "Setups up Nextcloud" >&3
+    echo >&3
+    echo "Default options: ssl validity days of 3650" >&3
+    echo "options:" >&3
+    echo "-a | --apache                    sets apache as the web server" >&3
+    echo "-n | --nginx                     sets nginx as the web server" >&3
+    echo "-d | --dhparam-file              create Diffie-Hellman Parameter key" >&3
+	echo "                                    *WARNING* this can take a long time" >&3
+	echo "-c | --caching                   *OPTIONAL* Setup caching for performance" >&3
+	echo "-f | --fail2ban                  *OPTIONAL* Setup fail2ban for security" >&3
+    echo "-s | --ssl-valid-days [ DAYS ]   set the days for ssl validity" >&3
+    echo "-h | --help					   show help" >&3
 }
 
 Error(){
-    echo "Error at line $1"
+    local exit_code=$?
+    local line_number=$1
+    local failed_command="$BASH_COMMAND"
+    # FUNCNAME[1] gets the caller function; defaults to "main script" if not inside a function
+    local failed_function="${FUNCNAME[1]:-main script}"
+    
+    {
+        echo -e "$(date '+%Y-%m-%d %T') Error: Info below"
+        echo "=========================================="
+        echo "Failed in:      $failed_function()"
+        echo "Line number:    $line_number"
+        echo "Command:        $failed_command"
+        echo "Exit code:      $exit_code"
+        echo "=========================================="
+    } | tee -a "$LOG_FILE" >&3
 }
 trap 'Error $LINENO' ERR
+
+declare -A LEVELS=([DEBUG]=0 [INFO]=1 [WARN]=2 [ERROR]=3)
+
+log() {
+  local level="$1"; shift
+  (( LEVELS[$level] >= LEVELS[$LOG_LEVEL] )) || return 0
+  printf '%s [%s] %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$level" "$*" >&2
+}
 
 pause(){
     read -p "$*"
@@ -68,69 +96,74 @@ pause(){
 cron_setup(){
     crontabs_dir=/etc/cron.d
 
-    echo "Creating cronjob to run every 5 minutes"; echo "*/5 * * * * $WEB_USER php --define apc.enable_cli=1 -f $ROOT_DIR/cron.php" > $CRONTABS_DIR/nextcloud
+    log "INFO" "Creating cronjob to run every 5 minutes"; echo "*/5 * * * * $WEB_USER php --define apc.enable_cli=1 -f $ROOT_DIR/cron.php" > $CRONTABS_DIR/nextcloud
 
-    chown root:root $CRONTABS_DIR/nextcloud
-    chmod 644 $CRONTABS_DIR/nextcloud
+    log "DEBUG" "Set root as owner of $CRONTABS_DIR/nextcloud" ; chown root:root $CRONTABS_DIR/nextcloud
+    log "DEBUG" "Set permissions of $CRONTABS_DIR/nextcloud" ; chmod 644 $CRONTABS_DIR/nextcloud
 }
 
 deb_repo(){
-    echo "Adding Sury repo"; echo "deb https://packages.sury.org/php/ $VERSION_CODENAME main" |  tee /etc/apt/sources.list.d/sury-php.list > /dev/null 2>&1
-    echo "Adding GPG key for Sury repo"; curl -fsSL  https://packages.sury.org/php/apt.gpg|  gpg --dearmor -o /etc/apt/trusted.gpg.d/sury-keyring.gpg > /dev/null 2>&1
-    echo "Updating repos"; apt update > /dev/null 2>&1
+    log "INFO" "Adding Sury repo for Debian PHP"; echo "deb https://packages.sury.org/php/ $VERSION_CODENAME main" |  tee /etc/apt/sources.list.d/sury-php.list
+    log "DEBUG" "Adding GPG key for Sury repo"; curl -fsSL  https://packages.sury.org/php/apt.gpg |  gpg --dearmor -o /etc/apt/trusted.gpg.d/sury-keyring.gpg
+    log "DEBUG" "Updating apt repos"; apt-get update >/dev/null
 }
 
 redhat_repo(){
-    echo "Add Remis repo for PHP"; dnf install -y https://rpms.remirepo.net/enterprise/remi-release-${VERSION_ID%%.*}.rpm > /dev/null 2>&1
+    log "INFO" "Add Remis repo for PHP"; dnf install -y https://rpms.remirepo.net/enterprise/remi-release-${VERSION_ID%%.*}.rpm
 }
 
 fedora_repo(){
-    echo "Add Remis repo for PHP"; dnf -y install http://rpms.remirepo.net/fedora/remi-release-$VERSION_ID.rpm > /dev/null 2>&1
+    log "INFO" "Add Remis repo for PHP"; dnf -y install http://rpms.remirepo.net/fedora/remi-release-$VERSION_ID.rpm
 }
 
 base_php(){
     $ADD_REPO
     if [[ $ID_LIKE == "debian" ]] || [[ $ID == "debian" ]]; then
-        echo "Installing Base"; apt install -y $WEBSERVER ${BASE_PACKAGES[*]} > /dev/null 2>&1
+        log "INFO" "Installing Packages"; apt-get install -y $WEBSERVER ${BASE_PACKAGES[*]} >/dev/null
     elif [[ $ID_LIKE == "rhel centos fedora" ]]; then
-        echo "Setting PHP to version $VERSION"; dnf module enable php:remi-$VERSION -y > /dev/null 2>&1
-        echo "Installing Base"; dnf install -y $WEBSERVER ${BASE_PACKAGES[*]} > /dev/null 2>&1
+        log "DEBUG" "Setting PHP to version $VERSION_NUMBER for redhat"; dnf module enable php:remi-$VERSION_NUMBER -y >/dev/null
+        log "INFO" "Installing Packages"; dnf install -y $WEBSERVER ${BASE_PACKAGES[*]} >/dev/null
     fi
     
-	echo "Enabling Services"; systemctl enable --now $WEBSERVER mariadb > /dev/null 2>&1
+	log "INFO" "Enabling Services"; systemctl enable --now $WEBSERVER mariadb >/dev/null 2>&1
 }
 
 php_config(){
     # configure php ini file, set normal params then setup for memcache
-    echo "Backup php.ini file then modify"; sed -i.bak "s|^memory_limit = .*|memory_limit = 512M|;s|^upload_max_filesize = .*|upload_max_filesize = 500M|;s|^post_max_size = .*|post_max_size = 500M|;s|^max_execution_time = .*|max_execution_time = 300|;s|\;date.timezone =|date.timezone = $TIMEZONE|" $PHP_PATH/php.ini
+	log "INFO" "PHP configuration start"
+    log "DEBUG" "Backup php.ini file then modify"; sed -i.bak "s|^memory_limit = .*|memory_limit = 512M|;s|^upload_max_filesize = .*|upload_max_filesize = 500M|;s|^post_max_size = .*|post_max_size = 500M|;s|^max_execution_time = .*|max_execution_time = 300|;s|\;date.timezone =|date.timezone = $TIMEZONE|" $PHP_PATH/php.ini
     sed -i "s/^;opcache\.enable=.*/opcache\.enable=1/;s/^;opcache\.interned_strings_buffer=.*/opcache\.interned_strings_buffer=20/;s/^;opcache\.max_accelerated_files=.*/opcache\.max_accelerated_files=10000/;s/^;opcache\.memory_consumption=.*/opcache.memory_consumption=128/;s/^;opcache\.save_comments=.*/opcache.save_comments=1/;s/^;opcache\.revalidate_freq=.*/opcache.revalidate_freq=1/;s|^;open_basedir.*|open_basedir = $ROOT_DIR:$LOG_DIR:/dev/urandom:/tmp|" $PHP_PATH/php.ini
 	# configure php-fpm.ini
-	sed -i.bak '/env\[/s/^;//g' $FPM_PATH/www.conf
+	log "DEBUG" "Backup www.conf file then modify"; sed -i.bak '/env\[/s/^;//g' $FPM_PATH/www.conf
     sed -i 's/pm\.max_children =.*/pm\.max_children = 120/;s/pm\.start_servers =.*/pm\.start_servers = 12/;s/pm\.min_spare_servers =.*/pm\.min_spare_servers = 6/;s/pm\.max_spare_servers =.*/pm\.max_spare_servers = 18/' $FPM_PATH/www.conf
+	log "INFO" "PHP configuration complete"
 }
 
 nextcloud_install(){
-    [ -d $ROOT_DIR ] || mkdir -p $ROOT_DIR
+    [ -d $ROOT_DIR ] || { log "DEBUG" "$ROOT_DIR missing."; mkdir -p $ROOT_DIR; }
 	
-	echo "Installing Nextcloud"; wget -qP /tmp https://download.nextcloud.com/server/releases/latest.zip
-    echo "Unzipping"; unzip /tmp/latest.zip -d $ROOT_DIR > /dev/null 2>&1 && rm /tmp/latest.zip
+	log "INFO" "Installing Nextcloud"; wget -qP /tmp https://download.nextcloud.com/server/releases/latest.zip
+    log "DEBUG" "Unzipping archive into /tmp "; unzip /tmp/latest.zip -d $ROOT_DIR && rm /tmp/latest.zip
     ROOT_DIR=$ROOT_DIR/nextcloud
-    mkdir $NCDATA_DIR
-    chown -R $WEB_USER:$WEB_USER $ROOT_DIR
-    chmod -R 755 $ROOT_DIR
+    log "DEBUG" "Create Data Directory"; mkdir $NCDATA_DIR
+    log "DEBUG" "set $WEB_USER as owner of $ROOT_DIR"; chown -R $WEB_USER:$WEB_USER $ROOT_DIR
+    log "DEBUG" "Set 755 permission for $ROOT_DIR"; chmod -R 755 $ROOT_DIR
+	log "INFO" "Nextcloud installed at $ROOT_DIR"
 }
 
 ssl_create(){
-	[ ! -d $KEY_PATH ] && [[ $ID_LIKE == "rhel centos fedora" ]] && ln -s /etc/pki/tls/private $KEY_PATH
+	[ ! -d $KEY_PATH ] && [[ $ID_LIKE == "rhel centos fedora" ]] && { ln -s /etc/pki/tls/private $KEY_PATH; log "DEBUG" "Create folder to store private key"; }
 	
 	# Generate Self Signed Certs, Uncomment to create a Diffie Helman
-    openssl req -newkey rsa:4096 -x509 -sha256 -days $SSL_DAYS -nodes -out $CERT_PATH/nextcloudcrt.pem -keyout $KEY_PATH/nextcloud.key -subj "/C=US/ST=/L=/O=/OU=/CN=$SERVERNAME" > /dev/null 2>&1
-    [ $DHPARAM == true ] && openssl dhparam -out $CERT_PATH/dhparam.pem 4096 > /dev/null 2>&1
+    log "INFO" "Create self signed certificate"; openssl req -newkey rsa:4096 -x509 -sha256 -days $SSL_DAYS -nodes -out $CERT_PATH/nextcloudcrt.pem -keyout $KEY_PATH/nextcloud.key -subj "/C=US/ST=/L=/O=/OU=/CN=$SERVERNAME"
+    [ $DHPARAM == true ] && { log "DEBUG" "Diffie-Hellman Parameter key created"; openssl dhparam -out $CERT_PATH/dhparam.pem 4096; }
+	log "INFO" "Self Signed Certificate created and complete"
 }
 
 fail2ban_setup(){
     # Create Filter
-	cat <<- EOF > /etc/fail2ban/filter.d/nextcloud.conf
+	log "INFO" "Start Fail2Ban setup"
+	log "DEBUG" "Create Fail2Ban filter"; cat <<- EOF > /etc/fail2ban/filter.d/nextcloud.conf
 	[Definition]
 	groupsre = (?:(?:,?\s*"\w+":(?:"[^"]+"|\w+))*)
 	failregex = ^\{%(_groupsre)s,?\s*"remoteAddr":"<HOST>"%(_groupsre)s,?\s*"message":"Login failed:
@@ -139,7 +172,7 @@ fail2ban_setup(){
 	EOF
 
 	# Create Jail
-	cat <<- EOF > /etc/fail2ban/jail.d/nextcloud.local
+	log "DEBUG" "Create Fail2Ban jail"; cat <<- EOF > /etc/fail2ban/jail.d/nextcloud.local
 	[nextcloud]
 	backend = auto
 	enabled = true
@@ -153,31 +186,34 @@ fail2ban_setup(){
 	EOF
 
     # Add logging
-    echo "Setup logging"; sed -i.bak  "$ i\ \ 'logfile' => '$LOG_DIR/nextcloud.log',\n\ \ 'loglevel' => 2," $ROOT_DIR/config/config.php
+    log "DEBUG"  "Setup Fail2Ban logging"; sed -i.bak  "$ i\ \ 'logfile' => '$LOG_DIR/nextcloud.log',\n\ \ 'loglevel' => 2," $ROOT_DIR/config/config.php
 
 	if [ ! -d $LOG_DIR ]; then
-		echo "Create $LOG_DIR"
-		mkdir $LOG_DIR > /dev/null 2>&1
-		chown www-data:www-data $LOG_DIR > /dev/null 2>&1
+		log "DEBUG" "Mising $LOG_DIR... Creating"
+		mkdir $LOG_DIR
+		chown www-data:www-data $LOG_DIR
 	fi
 
     if [[ $ID == "debian" ]]; then
-        echo "sshd_backend = systemd" >> /etc/fail2ban/paths-debian.conf > /dev/null 2>&1
+        log "DEBUG" "Adding Debian sshd_backend to Fail2Ban paths"; echo "sshd_backend = systemd" >> /etc/fail2ban/paths-debian.conf
     fi
 
-    systemctl enable --now fail2ban > /dev/null 2>&1
-    echo "Fail2ban installed and configured"
+    log "DEBUG" "Enable and Start Fail2Ban service"; systemctl enable --now fail2ban >/dev/null 2>&1
+    log "INFO" "Fail2ban setup complete"
 }
 
 caching(){
-    sed -i.bak  "$ i\ \ 'memcache.local' => ""'\\\\OC\\\\Memcache\\\\APCu'"",\n\ \ 'memcache.distributed' => ""'\\\\OC\\\\Memcache\\\\Redis'"",\n\ \ 'memcache.locking' => ""'\\\\OC\\\\Memcache\\\\Redis'""," $ROOT_DIR/config/config.php
-    sed -i  "$ i\ \ 'redis' => [\n\t 'host' => ""'localhost'"",\n\t 'port' => ""6379"",\n  ]""," $ROOT_DIR/config/config.php
+    log "INFO" "Start setup Caching/Redis in $ROOT_DIR/config/config.php"
+	log "DEBUG" "Add memcache options to $ROOT_DIR/config/config.php";sed -i.bak  "$ i\ \ 'memcache.local' => ""'\\\\OC\\\\Memcache\\\\APCu'"",\n\ \ 'memcache.distributed' => ""'\\\\OC\\\\Memcache\\\\Redis'"",\n\ \ 'memcache.locking' => ""'\\\\OC\\\\Memcache\\\\Redis'""," $ROOT_DIR/config/config.php
+    log "DEBUG" "Add redis options to $ROOT_DIR/config/config.php"; sed -i  "$ i\ \ 'redis' => [\n\t 'host' => ""'localhost'"",\n\t 'port' => ""6379"",\n  ]""," $ROOT_DIR/config/config.php
 
-    systemctl enable --now redis-server > /dev/null 2>&1
+    log "DEBUG" "Enable and start Redis service"; systemctl enable --now redis-server >/dev/null 2>&1
+	log "INFO" "Caching/Redis setup complete"
 }
 
 mysql_setup(){
-	mysql -sfu root <<-EOF
+	log "INFO" "Start MariaDB setup"
+	log "DEBUG" "Run through mariadb-secure-install"; mysql -sfu root <<-EOF
 	-- set root password
 	UPDATE mysql.user SET Password=PASSWORD('$DB_ROOT_PASS') WHERE User='root';
 	-- delete anonymous users
@@ -192,27 +228,31 @@ mysql_setup(){
 	FLUSH PRIVILEGES;
 	EOF
 
-	# Create a database with a user, grant privileges
-	mysql --user=root --password=password <<-EOF
+	log "DEBUG" "Create database and user"; mysql --user=root --password=password <<-EOF
 	CREATE DATABASE ${DB_NAME};
 	CREATE USER '${DB_USER}'@'localhost' IDENTIFIED BY '${DB_PASS}';
 	GRANT ALL ON ${DB_NAME}.* TO '${DB_USER}'@'localhost';
 	FLUSH PRIVILEGES;
 	EOF
+
+	log "INFO" "MariaDB Setup complete"
 }
 
 nc_unattended_install(){
+	log "INFO" "Nextcloud unattended install start"
 	sudo -E -u $WEB_USER php $ROOT_DIR/occ maintenance:install \
 	--database mysql --database-name $DB_NAME \
 	--database-user $DB_USER --database-pass $DB_PASS \
 	--database-host localhost --data-dir $NCDATA_DIR \
 	--admin-user $NC_USER --admin-pass $NC_PASS
 
-	sed -i.bak "$ i\ \ 'default_phone_region' => 'US',\n\ \ 'maintenance_window_start' => '6'," $ROOT_DIR/config/config.php
+	log "DEBUG" "Add default_phone_region and maintenance_window_start options to $ROOT_DIR/config/config.php"; sed -i.bak "$ i\ \ 'default_phone_region' => 'US',\n\ \ 'maintenance_window_start' => '6'," $ROOT_DIR/config/config.php
+	log "INFO" "Nextcloud unattended install complete"
 }
 
 selinux_config(){
-    semanage fcontext -a -t httpd_sys_rw_content_t "$NCDATA_DIR(/.*)?"
+    log "INFO" "SELinux configuration start"
+	semanage fcontext -a -t httpd_sys_rw_content_t "$NCDATA_DIR(/.*)?"
 	semanage fcontext -a -t httpd_sys_rw_content_t "$ROOT_DIR/config(/.*)?"
     semanage fcontext -a -t httpd_sys_rw_content_t "$ROOT_DIR/apps(/.*)?"
     semanage fcontext -a -t httpd_sys_rw_content_t "$ROOT_DIR/.htaccess"
@@ -224,13 +264,15 @@ selinux_config(){
     setsebool -P httpd_can_network_connect on
     setsebool -P httpd_execmem 1
 	setsebool -P httpd_can_sendmail on
+	log "INFO" "SELinux configuration complete"
 }
 
 nginx_setup(){
+	log "INFO" "Nginx setup start"
 
 	sed -i.bak 's/\bjs\b/& mjs/' /etc/nginx/mime.types
 
-	cat <<- EOF > /etc/nginx/conf.d/nextcloud.conf
+	log "DEBUG" "Create nginx config"; cat <<- EOF > /etc/nginx/conf.d/nextcloud.conf
 	upstream php-handler {
 	    server unix:$PHP_SOCK_PATH;
 	    # server 127.0.0.1:9000;
@@ -338,21 +380,24 @@ nginx_setup(){
 	php_config
 
 	if [[ $ID_LIKE == "rhel centos fedora" ]]; then
+		log "DEBUG" "Additional SELinux configuration for nginx"
 		sed -i "s/user =.*/user = $WEB_USER/;s/group =.*/group = $WEB_USER/" $FPM_PATH/www.conf
 		chgrp -R $WEB_USER /var/lib/php/{opcache,session,wsdlcache}
 		selinux_config
 		setfacl -R -m u:nginx:rwx /var/lib/php/opcache/
 		setfacl -R -m u:nginx:rwx /var/lib/php/session/
 		setfacl -R -m u:nginx:rwx /var/lib/php/wsdlcache
+		log "DEBUG" "SELinux for Nginx config complete"
 	fi
 
-	#enable nginx virtual host
-	systemctl enable --now $FPM_PACKAGE > /dev/null 2>&1
-	systemctl restart nginx $FPM_PACKAGE > /dev/null 2>&1
+	log "DEBUG" "Start and enable $FPM_PACKAGE"; systemctl enable --now $FPM_PACKAGE >/dev/null 2>&1
+	log "DEBUG" "Restart nginx and $FPM_PACKAGE"; systemctl restart nginx $FPM_PACKAGE >/dev/null 2>&1
+	log "INFO" "Nginx setup complete"
 }
 
 apache_setup(){
-    cat <<- EOF > $APACHE_site_dir/nextcloud.conf
+    log "INFO" "Apache configuration start"
+	log "DEBUG" "Create Apache site config"; cat <<- EOF > $APACHE_site_dir/nextcloud.conf
 	<VirtualHost *:80>
 	    DocumentRoot $ROOT_DIR
 	    ServerName $SERVERNAME
@@ -388,6 +433,7 @@ apache_setup(){
 	EOF
 
 	if [ -f $CERT_PATH/dhparam.pem ]; then
+		log "DEBUG" "Combine dhparam.pem cert into the certificate"
 		cat $CERT_PATH/dhparam.pem >> $CERT_PATH/nextcloudcrt.pem
 	fi
 
@@ -396,26 +442,26 @@ apache_setup(){
 
     if [[ $ID_LIKE == "debian" ]] || [[ $ID == "debian" ]]; then
         #enable apache virtual host if debian based
-        echo "Disable default site"; a2dissite 000-default.conf > /dev/null 2>&1
-        echo "Enable nextcloud.conf"; a2ensite nextcloud.conf > /dev/null 2>&1
-        a2enmod rewrite headers env dir mime ssl mpm_event proxy_fcgi setenvif > /dev/null 2>&1
-        a2enconf php$VERSION-fpm > /dev/null 2>&1
-        phpenmod bcmath gmp imagick intl > /dev/null 2>&1
+        log "DEBUG" "Disable default site"; a2dissite 000-default.conf
+        log "DEBUG" "Enable nextcloud.conf"; a2ensite nextcloud.conf
+        log "DEBUG" "Enable apache modules"; a2enmod rewrite headers env dir mime ssl mpm_event proxy_fcgi setenvif
+        log "DEBUG" "Enable apache fpm modules"; a2enconf php$VERSION_NUMBER-fpm
+        phpenmod bcmath gmp imagick intl
     elif [[ $ID_LIKE == "rhel centos fedora" ]]; then
         selinux_config
     fi
 
-    systemctl enable --now $FPM_PACKAGE > /dev/null 2>&1
-    systemctl restart $APACHE $FPM_PACKAGE > /dev/null 2>&1
+    log "DEBUG" "Start and enable $FPM_PACKAGE"; systemctl enable --now $FPM_PACKAGE >/dev/null 2>&1
+    log "DEBUG" "Restart apache and $FPM_PACKAGE"; systemctl restart $APACHE $FPM_PACKAGE >/dev/null 2>&1
 }
 
 if [[ $ID_LIKE == "debian" ]] || [[ $ID == "debian" ]];  then
-    PHP_SOCK_PATH=/var/run/php/php$VERSION-fpm.sock
-    BASE_PACKAGES=(mariadb-server php$VERSION php$VERSION-{ctype,curl,dom,fileinfo,fpm,gd,mbstring,memcached,posix,redis,simplexml,xmlreader,xmlwriter,zip,mysql,bz2,intl,ldap,smbclient,bcmath,gmp,exif,apcu,imagick,cli})
+    PHP_SOCK_PATH=/var/run/php/php$VERSION_NUMBER-fpm.sock
+    BASE_PACKAGES=(mariadb-server php$VERSION_NUMBER php$VERSION_NUMBER-{ctype,curl,dom,fileinfo,fpm,gd,mbstring,memcached,posix,redis,simplexml,xmlreader,xmlwriter,zip,mysql,bz2,intl,ldap,smbclient,bcmath,gmp,exif,apcu,imagick,cli})
     WEB_USER=www-data
-    PHP_PATH=/etc/php/$VERSION/fpm
-    FPM_PATH=/etc/php/$VERSION/fpm/pool.d
-    FPM_PACKAGE=php$VERSION-fpm
+    PHP_PATH=/etc/php/$VERSION_NUMBER/fpm
+    FPM_PATH=/etc/php/$VERSION_NUMBER/fpm/pool.d
+    FPM_PACKAGE=php$VERSION_NUMBER-fpm
     if [[ $ID == debian ]]; then
         ADD_REPO=deb_repo
     fi
@@ -462,7 +508,7 @@ while [ "$1" != "" ]; do
 	-c | --caching)
 		CACHING=TRUE
 		if [[ $ID_LIKE == "debian" ]] || [[ $ID == "debian" ]];  then
-            BASE_PACKAGES+=("php$VERSION-apcu" "redis")
+            BASE_PACKAGES+=("php$VERSION_NUMBER-apcu" "redis")
         elif [[ $ID_LIKE == "rhel centos fedora" ]]; then
             BASE_PACKAGES+=("php-pecl-apcu" "redis")
         fi
@@ -499,17 +545,19 @@ done
 
 ################## Begining of Script ##################
 
-[ "$(id -u)" -ne 0 ] && echo "INVALID: Must run as root" && Help && exit 1
-[[ ! -v WEBSERVER ]] && echo "Please select a webserver to use." && Help && exit 1
+log "INFO" "Starting script..."
+
+[ "$(id -u)" -ne 0 ] && { log "ERROR" "INVALID USER: Must run as root"; Help; exit 1; }
+[[ ! -v WEBSERVER ]] && { log "ERROR" "Please select a webserver to use."; Help; exit 1; }
 
 if [[ $ID_LIKE == "debian" ]] || [[ $ID == "debian" ]]; then
-    echo "Updating repos"; apt update > /dev/null 2>&1
-    echo "Installing Prereqs for PHP"; apt install -y ca-certificates apt-transport-https gnupg2 cron wget curl unzip > /dev/null 2>&1
+    log "DEBUG" "Updating repos"; apt-get update >/dev/null
+    log "DEBUG" "Installing Prereqs for PHP"; apt-get install -y acl sudo ca-certificates apt-transport-https gnupg2 cron wget curl unzip >/dev/null
 elif [[ $ID_LIKE == "rhel centos fedora" ]]; then
-    echo "Installing Prereqs for PHP"; dnf install -y  acl cron wget curl unzip yum-utils curl bash-completion policycoreutils-python-utils mlocate bzip2 > /dev/null 2>&1
+    log "DEBUG" "Installing Prereqs for PHP"; dnf install -y  acl cron wget curl unzip yum-utils curl bash-completion policycoreutils-python-utils mlocate bzip2 >/dev/null
 else
-    echo "Unsupported Distro"
-    echo "Must be Debian or RedHat based distro"
+    log "ERROR" "Unsupported Distro"
+    log "ERROR" "Must be Debian or RedHat based distro"
     exit 1
 fi
 
@@ -535,6 +583,8 @@ nc_unattended_install
 [ "$CACHING" = true ] && caching
 [ "$FAIL2BAN" = true ] && fail2ban_setup
 
-echo "Enjoy your new Nextcloud server at: https://$SERVERNAME"
-echo "Username: $NC_USER"
-echo "Password: $NC_PASS"
+echo "Enjoy your new Nextcloud server at: https://$SERVERNAME" >&3
+echo "Username: $NC_USER" >&3
+echo "Password: $NC_PASS" >&3
+
+log "INFO" "Script complete"
