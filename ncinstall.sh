@@ -96,7 +96,7 @@ pause(){
 }
 
 cron_setup(){
-    crontabs_dir=/etc/cron.d
+    CRONTABS_DIR=/etc/cron.d
 
     log "INFO" "Creating cronjob to run every 5 minutes"; echo "*/5 * * * * $WEB_USER php --define apc.enable_cli=1 -f $ROOT_DIR/cron.php" > $CRONTABS_DIR/nextcloud
 
