@@ -83,6 +83,12 @@ Error(){
 }
 trap 'Error $LINENO' ERR
 
+cleanup(){
+	exec 1>&3 2>&1
+    exec 3>&-
+}
+trap cleanup EXIT
+
 declare -A LEVELS=([DEBUG]=0 [INFO]=1 [WARN]=2 [ERROR]=3)
 
 log() {
@@ -209,7 +215,7 @@ fail2ban_setup(){
 
 caching(){
     log "INFO" "Start setup Caching/Redis in $ROOT_DIR/config/config.php"
-	log "DEBUG" "Add memcache options to $ROOT_DIR/config/config.php";sed -i.bak  "$ i\ \ 'memcache.local' => ""'\\\\OC\\\\Memcache\\\\APCu'"",\n\ \ 'memcache.distributed' => ""'\\\\OC\\\\Memcache\\\\Redis'"",\n\ \ 'memcache.locking' => ""'\\\\OC\\\\Memcache\\\\Redis'""," $ROOT_DIR/config/config.php
+	log "DEBUG" "Add memcache options to $ROOT_DIR/config/config.php"; sed -i.bak  "$ i\ \ 'memcache.local' => ""'\\\\OC\\\\Memcache\\\\APCu'"",\n\ \ 'memcache.distributed' => ""'\\\\OC\\\\Memcache\\\\Redis'"",\n\ \ 'memcache.locking' => ""'\\\\OC\\\\Memcache\\\\Redis'""," $ROOT_DIR/config/config.php
     log "DEBUG" "Add redis options to $ROOT_DIR/config/config.php"; sed -i  "$ i\ \ 'redis' => [\n\t 'host' => ""'localhost'"",\n\t 'port' => ""6379"",\n  ]""," $ROOT_DIR/config/config.php
 
     log "DEBUG" "Enable and start Redis service"; systemctl enable --now redis-server >/dev/null 2>&1
@@ -251,7 +257,9 @@ nc_unattended_install(){
 	--database-host localhost --data-dir $NCDATA_DIR \
 	--admin-user $NC_USER --admin-pass $NC_PASS
 
-	log "DEBUG" "Add default_phone_region and maintenance_window_start options to $ROOT_DIR/config/config.php"; sed -i.bak "$ i\ \ 'default_phone_region' => 'US',\n\ \ 'maintenance_window_start' => '6'," $ROOT_DIR/config/config.php
+	log "DEBUG" "Add default_phone_region and maintenance_window_start options to $ROOT_DIR/config/config.php"; sed -i.bak "$ i\ \ 'default_phone_region' => 'US',\n\ \ 'maintenance_window_start' => '6',\n\ \ 'serverid' => '0'," $ROOT_DIR/config/config.php
+	log "DEBUG" "Add the server name as trusted domain: $SERVERNAME"; sed -i "/0 => 'localhost',/a\\    1 => '$SERVERNAME'," $ROOT_DIR/config/config.php
+
 	log "INFO" "Nextcloud unattended install complete"
 }
 
@@ -275,7 +283,9 @@ selinux_config(){
 nginx_setup(){
 	log "INFO" "Nginx setup start"
 
-	sed -i.bak 's/\bjs\b/& mjs/' /etc/nginx/mime.types
+	if ! grep -Eq 'application/javascript[[:space:]]+js[[:space:]]+mjs;' /etc/nginx/mime.types; then
+		sed -i.bak 's/\bjs\b/& mjs/' /etc/nginx/mime.types
+	fi
 
 	log "DEBUG" "Create nginx config"; cat <<- EOF > /etc/nginx/conf.d/nextcloud.conf
 	upstream php-handler {
@@ -518,7 +528,7 @@ while [ "$1" != "" ]; do
         ;;
 
 	-c | --caching)
-		CACHING=TRUE
+		CACHING=true
 		if [[ $ID_LIKE == "debian" ]] || [[ $ID == "debian" ]];  then
             BASE_PACKAGES+=("php$VERSION_NUMBER-apcu" "redis")
         elif [[ $ID_LIKE == "rhel centos fedora" ]]; then
@@ -561,6 +571,8 @@ log "INFO" "Starting script..."
 
 [ "$(id -u)" -ne 0 ] && { log "ERROR" "INVALID USER: Must run as root"; Help; exit 1; }
 [[ ! -v WEBSERVER ]] && { log "ERROR" "Please select a webserver to use."; Help; exit 1; }
+
+log "DEBUG" "Options selected: Webserver = $WEBSERVER, DHPARAM setup = $DHPARAM, DHPARAM_SIZE = $DHPARAM_SIZE, FAIL2BAN setup = $FAIL2BAN, CACHING setup = $CACHING"
 
 if [[ $ID_LIKE == "debian" ]] || [[ $ID == "debian" ]]; then
     log "DEBUG" "Updating repos"; apt-get update >/dev/null
