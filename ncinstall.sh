@@ -224,6 +224,19 @@ caching(){
 
 mysql_setup(){
 	log "INFO" "Start MariaDB setup"
+	
+	log "DEBUG" "Update my.cnf options"
+	if [[ $ID_LIKE == "debian" ]] || [[ $ID == "debian" ]]; then
+        local CNF_FILE=/etc/mysql/mariadb.conf.d/50-server.cnf
+		local SEARCH='\[mariadbd\]'
+    elif [[ $ID_LIKE == "rhel centos fedora" ]]; then
+        local CNF_FILE=/etc/my.cnf.d/mariadb-server.cnf
+		local SEARCH='\[mysqld\]'
+    fi
+
+	sed -i.bak "/$SEARCH/a slow_query_log = ON\nlong_query_time = 2\ninnodb_log_file_size = 256M" $CNF_FILE
+	log "DEBUG" "Restart mariadb server to load changes"; systemctl restart mariadb
+	
 	log "DEBUG" "Run through mariadb-secure-install"; mysql -sfu root <<-EOF
 	-- Set root password
 	ALTER USER 'root'@'localhost' IDENTIFIED BY '${DB_ROOT_PASS}';
