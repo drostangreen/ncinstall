@@ -128,7 +128,7 @@ systemd_timer(){
 pkg_install(){
 	log "INFO" "Updating Repos"; $PKG_MGR update
 	if [[ "$@" ]]; then
-		log "INFO" "Installing Packages: $@"; $PKG_MGR install -y "$@"
+		log "INFO" "Installing Packages: $@"; $PKG_MGR install -y $@
 		log "INFO" "Packages Installed"
 	fi
 }
@@ -609,7 +609,7 @@ log "INFO" "Starting script..."
 
 log "DEBUG" "Options selected: Webserver = $WEBSERVER, DHPARAM setup = $DHPARAM, DHPARAM_SIZE = $DHPARAM_SIZE, FAIL2BAN setup = $FAIL2BAN, CACHING setup = $CACHING"
 
-pkg_install "$PREREQ_PACKAGES"
+pkg_install "${PREREQ_PACKAGES[*]}"
 
 base_php
 
