@@ -3,15 +3,7 @@
 . /etc/os-release
 [ -f .env ] && source .env
 
-if [ -f /etc/timezone ]; then
-    TIMEZONE=$(cat /etc/timezone)
-elif [ -h /etc/localtime ]; then
-    TIMEZONE=$(readlink /etc/localtime | sed "s@.*/zoneinfo/@@")
-else
-    hash=$(md5sum /etc/localtime | cut -d' ' -f1)
-    TIMEZONE=$(find /usr/share/zoneinfo -type f ! -name 'posixrules' \
-         -exec md5sum {} + | grep "^$hash" | head -n1 | sed 's@.*/zoneinfo/@@')
-fi   
+TIMEZONE=$(timedatectl show --property=Timezone --value)  
 
 # Log verbosity options - Default to INFO
 LOG_LEVEL="${LOG_LEVEL:-INFO}"
@@ -108,6 +100,38 @@ cron_setup(){
 
     log "DEBUG" "Set root as owner of $CRONTABS_DIR/nextcloud" ; chown root:root $CRONTABS_DIR/nextcloud
     log "DEBUG" "Set permissions of $CRONTABS_DIR/nextcloud" ; chmod 644 $CRONTABS_DIR/nextcloud
+}
+
+systemd_timer(){
+	local SYSTEMD_PATH=/etc/systemd/system
+
+	log "INFO" "Begin systemd timer setup"
+	log "DEBUG" "Create .service systemd unit"; cat <<- EOF > $SYSTEMD_PATH/nextcloudcron.service
+	[Unit]
+	Description=Nextcloud cron.php job
+
+	[Service]
+	User=$WEB_USER
+	ExecCondition=php -f $ROOT_DIR/occ status -e
+	ExecStart=/usr/bin/php -f $ROOT_DIR/cron.php
+	KillMode=process
+	EOF
+
+	log "DEBUG" "Create .timer systemd unit"; cat <<- EOF > $SYSTEMD_PATH/nextcloudcron.timer
+	[Unit]
+	Description=Run Nextcloud cron.php every 5 minutes
+
+	[Timer]
+	OnBootSec=5min
+	OnUnitActiveSec=5min
+	Unit=nextcloudcron.service
+
+	[Install]
+	WantedBy=timers.target
+	EOF
+
+	log "DEBUG" "Start the timer service"; systemctl enable --now nextcloudcron.timer >/dev/null 2>&1
+	log "INFO" "Systemd timer setup complete"
 }
 
 deb_repo(){
@@ -591,7 +615,7 @@ if [[ $ID_LIKE == "debian" ]] || [[ $ID == "debian" ]]; then
     log "DEBUG" "Updating repos"; apt-get update >/dev/null
     log "DEBUG" "Installing Prereqs for PHP"; apt-get install -y acl sudo ca-certificates apt-transport-https gnupg2 cron wget curl unzip >/dev/null
 elif [[ $ID_LIKE == "rhel centos fedora" ]]; then
-    log "DEBUG" "Installing Prereqs for PHP"; dnf install -y  acl cron wget curl unzip yum-utils curl bash-completion policycoreutils-python-utils mlocate bzip2 >/dev/null
+    log "DEBUG" "Installing Prereqs for PHP"; dnf install -y  acl wget curl unzip yum-utils curl bash-completion policycoreutils-python-utils mlocate bzip2 >/dev/null
 else
     log "ERROR" "Unsupported Distro"
     log "ERROR" "Must be Debian or RedHat based distro"
@@ -611,7 +635,11 @@ nextcloud_install
 
 ${WEBSERVER}_setup
 
-cron_setup
+if [[ $ID_LIKE == "debian" ]] || [[ $ID == "debian" ]]; then
+    cron_setup
+elif [[ $ID_LIKE == "rhel centos fedora" ]]; then
+	systemd_timer
+fi
 
 # Autoconfig for Nextcloud
 nc_unattended_install
