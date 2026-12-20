@@ -133,6 +133,14 @@ pkg_install(){
 	fi
 }
 
+service_status(){
+	if systemctl is-active --quiet "$1" ; then
+		log "DEBUG" "$1 service already running. Restart $1 service"; systemctl restart "$1" >/dev/null 2>&1
+	else
+    	log "DEBUG" "Enable and start $1 service"; systemctl enable --now "$1" >/dev/null 2>&1
+	fi
+}
+
 base_php(){
     log "INFO" "Start install of PHP and related packages"
 	if [[ $ID == "debian" ]]; then
@@ -222,8 +230,8 @@ fail2ban_setup(){
     if [[ $ID == "debian" ]]; then
         log "DEBUG" "Adding Debian sshd_backend to Fail2Ban paths"; echo "sshd_backend = systemd" >> /etc/fail2ban/paths-debian.conf
     fi
-
-    log "DEBUG" "Enable and Start Fail2Ban service"; systemctl enable --now fail2ban >/dev/null 2>&1
+	
+	service_status fail2ban
     log "INFO" "Fail2ban setup complete"
 }
 
@@ -232,14 +240,13 @@ caching(){
 	log "DEBUG" "Add memcache options to $ROOT_DIR/config/config.php"; sed -i.bak  "$ i\ \ 'memcache.local' => ""'\\\\OC\\\\Memcache\\\\APCu'"",\n\ \ 'memcache.distributed' => ""'\\\\OC\\\\Memcache\\\\Redis'"",\n\ \ 'memcache.locking' => ""'\\\\OC\\\\Memcache\\\\Redis'""," $ROOT_DIR/config/config.php
     log "DEBUG" "Add redis options to $ROOT_DIR/config/config.php"; sed -i  "$ i\ \ 'redis' => [\n\t 'host' => ""'localhost'"",\n\t 'port' => ""6379"",\n  ]""," $ROOT_DIR/config/config.php
 
-    log "DEBUG" "Enable and start Redis service"; systemctl enable --now redis-server >/dev/null 2>&1
+	service_status redis-server
+
 	log "INFO" "Caching/Redis setup complete"
 }
 
 mysql_setup(){
 	log "INFO" "Start MariaDB setup"
-
-	log "DEBUG" "Ensure mariadb service is started"; systemctl enable --now mariadb >/dev/null 2>&1
 	
 	log "DEBUG" "Update my.cnf options"
 	if [[ $ID_LIKE == "debian" ]] || [[ $ID == "debian" ]]; then
@@ -251,7 +258,7 @@ mysql_setup(){
     fi
 
 	sed -i.bak "/$SEARCH/a slow_query_log = ON\nlong_query_time = 2\ninnodb_log_file_size = 256M" $CNF_FILE
-	log "DEBUG" "Restart mariadb server to load changes"; systemctl restart mariadb >/dev/null 2>&1
+	service_status mariadb
 	
 	log "DEBUG" "Run through mariadb-secure-install"; mysql -sfu root <<-EOF
 	-- Set root password
@@ -435,8 +442,8 @@ nginx_setup(){
 		sed -i '/ssl_dhparam.*/s/#//g' /etc/nginx/conf.d/nextcloud.conf
 	fi
 	
-	log "DEBUG" "Start and enable $FPM_PACKAGE"; systemctl enable --now nginx $FPM_PACKAGE >/dev/null 2>&1
-	log "DEBUG" "Restart nginx and $FPM_PACKAGE"; systemctl restart nginx $FPM_PACKAGE >/dev/null 2>&1
+	service_status $FPM_PACKAGE
+	service_status nginx
 	log "INFO" "Nginx setup complete"
 }
 
@@ -497,8 +504,8 @@ apache_setup(){
 		cat $CERT_PATH/dhparam.pem >> $CERT_PATH/nextcloudcrt.pem
 	fi
     
-	log "DEBUG" "Start and enable $FPM_PACKAGE"; systemctl enable --now $APACHE $FPM_PACKAGE >/dev/null 2>&1
-    log "DEBUG" "Restart apache and $FPM_PACKAGE"; systemctl restart $APACHE $FPM_PACKAGE >/dev/null 2>&1
+	service_status $FPM_PACKAGE
+	service_status $APACHE
 }
 
 PREREQ_PACKAGES=(acl sudo wget curl unzip)
