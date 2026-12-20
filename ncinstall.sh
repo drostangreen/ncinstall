@@ -89,10 +89,6 @@ log() {
   printf '%s [%s] %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$level" "$*" >&2
 }
 
-pause(){
-    read -p "$*"
-}
-
 systemd_timer(){
 	local SYSTEMD_PATH=/etc/systemd/system
 
