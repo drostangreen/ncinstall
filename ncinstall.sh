@@ -604,7 +604,7 @@ done
 log "INFO" "Starting script..."
 
 [ "$(id -u)" -ne 0 ] && { log "ERROR" "INVALID USER: Must run as root"; Help; exit 1; }
-[[ ! $ID_LIKE == "debian" ]] || [[ ! $ID == "debian" ]] || [[ ! $ID_LIKE == "rhel centos fedora" ]] && { log "ERROR" "INVALID: Distro unsupported"; log "ERROR" "Must be Debian or RedHat based distro"; Help; exit 1; }
+[[ $ID_LIKE == "debian" ]] || [[ $ID == "debian" ]] || [[ $ID_LIKE == "rhel centos fedora" ]] || { log "ERROR" "INVALID: Distro unsupported"; log "ERROR" "Must be Debian or RedHat based distro"; Help; exit 1; }
 [[ ! -v WEBSERVER ]] && { log "ERROR" "Please select a webserver to use."; Help; exit 1; }
 
 log "DEBUG" "Options selected: Webserver = $WEBSERVER, DHPARAM setup = $DHPARAM, DHPARAM_SIZE = $DHPARAM_SIZE, FAIL2BAN setup = $FAIL2BAN, CACHING setup = $CACHING"
