@@ -121,7 +121,7 @@ systemd_timer(){
 	WantedBy=timers.target
 	EOF
 
-	log "DEBUG" "Start the timer service"; systemctl enable --now nextcloudcron.timer >/dev/null 2>&1
+	service_status nextcloudcron.timer
 	log "INFO" "Systemd timer setup complete"
 }
 
