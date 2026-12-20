@@ -134,28 +134,27 @@ systemd_timer(){
 	log "INFO" "Systemd timer setup complete"
 }
 
-deb_repo(){
-    log "INFO" "Adding Sury repo for Debian PHP"; echo "deb https://packages.sury.org/php/ $VERSION_CODENAME main" |  tee /etc/apt/sources.list.d/sury-php.list
-    log "DEBUG" "Adding GPG key for Sury repo"; curl -fsSL  https://packages.sury.org/php/apt.gpg |  gpg --dearmor -o /etc/apt/trusted.gpg.d/sury-keyring.gpg
-    log "DEBUG" "Updating apt repos"; apt-get update >/dev/null
-}
-
-redhat_repo(){
-    log "INFO" "Add Remis repo for PHP"; dnf install -y https://rpms.remirepo.net/enterprise/remi-release-${VERSION_ID%%.*}.rpm
-}
-
-fedora_repo(){
-    log "INFO" "Add Remis repo for PHP"; dnf -y install http://rpms.remirepo.net/fedora/remi-release-$VERSION_ID.rpm
+pkg_install(){
+	log "INFO" "Updating Repos"; $PKG_MGR update
+	if [[ "$@" ]]; then
+		log "INFO" "Installing Packages: $@"; $PKG_MGR install -y "$@"
+		log "INFO" "Packages Installed"
+	fi
 }
 
 base_php(){
-    $ADD_REPO
-    if [[ $ID_LIKE == "debian" ]] || [[ $ID == "debian" ]]; then
-        log "INFO" "Installing Packages"; apt-get install -y $WEBSERVER ${BASE_PACKAGES[*]} >/dev/null
-    elif [[ $ID_LIKE == "rhel centos fedora" ]]; then
-        log "DEBUG" "Setting PHP to version $VERSION_NUMBER for redhat"; dnf module enable php:remi-$VERSION_NUMBER -y >/dev/null
-        log "INFO" "Installing Packages"; dnf install -y $WEBSERVER ${BASE_PACKAGES[*]} >/dev/null
+    log "INFO" "Start install of PHP and related packages"
+	if [[ $ID == "debian" ]]; then
+		[ ! -f /etc/apt/sources.list.d/sury-php.list ] && { log "INFO" "Adding Sury repo for Debian PHP"; echo "deb https://packages.sury.org/php/ $VERSION_CODENAME main" > /etc/apt/sources.list.d/sury-php.list ; }
+		[ ! -f /etc/apt/trusted.gpg.d/sury-keyring.gpg ] && { log "DEBUG" "Adding GPG key for Sury repo"; curl -fsSL  https://packages.sury.org/php/apt.gpg |  gpg --dearmor -o /etc/apt/trusted.gpg.d/sury-keyring.gpg ; }
+    elif [[ $ID != "fedora" ]]; then
+        log "INFO" "Add Remis repo for PHP"; dnf install -y https://rpms.remirepo.net/enterprise/remi-release-${VERSION_ID%%.*}.rpm
+    elif [[ $ID == "fedora" ]]; then   
+        log "INFO" "Add Remis repo for PHP"; dnf -y install http://rpms.remirepo.net/fedora/remi-release-$VERSION_ID.rpm
     fi
+
+	[[ $ID_LIKE == "rhel centos fedora" ]] && log "DEBUG" "Setting PHP to version $VERSION_NUMBER for redhat" && dnf module enable php:remi-$VERSION_NUMBER -y >/dev/null
+	pkg_install $WEBSERVER ${BASE_PACKAGES[*]}
     
 	log "INFO" "Enabling Services"; systemctl enable --now $WEBSERVER mariadb >/dev/null 2>&1
 }
@@ -248,6 +247,8 @@ caching(){
 
 mysql_setup(){
 	log "INFO" "Start MariaDB setup"
+
+	log "DEBUG" "Ensure mariadb service is started"; systemctl enable --now mariadb >/dev/null 2>&1
 	
 	log "DEBUG" "Update my.cnf options"
 	if [[ $ID_LIKE == "debian" ]] || [[ $ID == "debian" ]]; then
@@ -259,7 +260,7 @@ mysql_setup(){
     fi
 
 	sed -i.bak "/$SEARCH/a slow_query_log = ON\nlong_query_time = 2\ninnodb_log_file_size = 256M" $CNF_FILE
-	log "DEBUG" "Restart mariadb server to load changes"; systemctl restart mariadb
+	log "DEBUG" "Restart mariadb server to load changes"; systemctl restart mariadb >/dev/null 2>&1
 	
 	log "DEBUG" "Run through mariadb-secure-install"; mysql -sfu root <<-EOF
 	-- Set root password
@@ -443,7 +444,7 @@ nginx_setup(){
 		sed -i '/ssl_dhparam.*/s/#//g' /etc/nginx/conf.d/nextcloud.conf
 	fi
 	
-	log "DEBUG" "Start and enable $FPM_PACKAGE"; systemctl enable --now $FPM_PACKAGE >/dev/null 2>&1
+	log "DEBUG" "Start and enable $FPM_PACKAGE"; systemctl enable --now nginx $FPM_PACKAGE >/dev/null 2>&1
 	log "DEBUG" "Restart nginx and $FPM_PACKAGE"; systemctl restart nginx $FPM_PACKAGE >/dev/null 2>&1
 	log "INFO" "Nginx setup complete"
 }
@@ -505,31 +506,29 @@ apache_setup(){
 		cat $CERT_PATH/dhparam.pem >> $CERT_PATH/nextcloudcrt.pem
 	fi
     
-	log "DEBUG" "Start and enable $FPM_PACKAGE"; systemctl enable --now $FPM_PACKAGE >/dev/null 2>&1
+	log "DEBUG" "Start and enable $FPM_PACKAGE"; systemctl enable --now $APACHE $FPM_PACKAGE >/dev/null 2>&1
     log "DEBUG" "Restart apache and $FPM_PACKAGE"; systemctl restart $APACHE $FPM_PACKAGE >/dev/null 2>&1
 }
 
+PREREQ_PACKAGES=(acl sudo wget curl unzip)
+
 if [[ $ID_LIKE == "debian" ]] || [[ $ID == "debian" ]];  then
+	PKG_MGR=apt-get
+	PREREQ_PACKAGES+=(ca-certificates apt-transport-https gnupg2)
     PHP_SOCK_PATH=/var/run/php/php$VERSION_NUMBER-fpm.sock
     BASE_PACKAGES=(mariadb-server php$VERSION_NUMBER php$VERSION_NUMBER-{ctype,curl,dom,fileinfo,fpm,gd,mbstring,memcached,posix,redis,simplexml,xmlreader,xmlwriter,zip,mysql,bz2,intl,ldap,smbclient,bcmath,gmp,exif,apcu,imagick,cli})
     WEB_USER=www-data
     PHP_PATH=/etc/php/$VERSION_NUMBER/fpm
     FPM_PATH=/etc/php/$VERSION_NUMBER/fpm/pool.d
     FPM_PACKAGE=php$VERSION_NUMBER-fpm
-    if [[ $ID == debian ]]; then
-        ADD_REPO=deb_repo
-    fi
 elif [[ $ID_LIKE == "rhel centos fedora" ]]; then
+	PKG_MGR=dnf
+	PREREQ_PACKAGES+=(yum-utils policycoreutils-python-utils)
     PHP_SOCK_PATH=/run/php-fpm/www.sock
     BASE_PACKAGES=(mariadb-server php php-{ctype,curl,dom,fileinfo,gd,json,libxml,mbstring,openssl,posix,session,simplexml,xmlreader,xmlwriter,zip,zlib,mysql,bz2,intl,ldap,smbclient,bcmath,gmp,exif,apcu,imagick,cli})
     PHP_PATH=/etc
     FPM_PATH=/etc/php-fpm.d
     FPM_PACKAGE=php-fpm
-    if [[ $ID != "fedora" ]]; then
-        ADD_REPO=redhat_repo
-    elif [[ $ID == "fedora" ]]; then   
-        ADD_REPO=fedora_repo
-    fi
 fi
 
 while [ "$1" != "" ]; do
@@ -607,20 +606,12 @@ done
 log "INFO" "Starting script..."
 
 [ "$(id -u)" -ne 0 ] && { log "ERROR" "INVALID USER: Must run as root"; Help; exit 1; }
+[[ ! $ID_LIKE == "debian" ]] || [[ ! $ID == "debian" ]] || [[ ! $ID_LIKE == "rhel centos fedora" ]] && { log "ERROR" "INVALID: Distro unsupported"; log "ERROR" "Must be Debian or RedHat based distro"; Help; exit 1; }
 [[ ! -v WEBSERVER ]] && { log "ERROR" "Please select a webserver to use."; Help; exit 1; }
 
 log "DEBUG" "Options selected: Webserver = $WEBSERVER, DHPARAM setup = $DHPARAM, DHPARAM_SIZE = $DHPARAM_SIZE, FAIL2BAN setup = $FAIL2BAN, CACHING setup = $CACHING"
 
-if [[ $ID_LIKE == "debian" ]] || [[ $ID == "debian" ]]; then
-    log "DEBUG" "Updating repos"; apt-get update >/dev/null
-    log "DEBUG" "Installing Prereqs for PHP"; apt-get install -y acl sudo ca-certificates apt-transport-https gnupg2 cron wget curl unzip >/dev/null
-elif [[ $ID_LIKE == "rhel centos fedora" ]]; then
-    log "DEBUG" "Installing Prereqs for PHP"; dnf install -y  acl wget curl unzip yum-utils curl bash-completion policycoreutils-python-utils mlocate bzip2 >/dev/null
-else
-    log "ERROR" "Unsupported Distro"
-    log "ERROR" "Must be Debian or RedHat based distro"
-    exit 1
-fi
+pkg_install "$PREREQ_PACKAGES"
 
 base_php
 
