@@ -93,15 +93,6 @@ pause(){
     read -p "$*"
 }
 
-cron_setup(){
-    CRONTABS_DIR=/etc/cron.d
-
-    log "INFO" "Creating cronjob to run every 5 minutes"; echo "*/5 * * * * $WEB_USER php --define apc.enable_cli=1 -f $ROOT_DIR/cron.php" > $CRONTABS_DIR/nextcloud
-
-    log "DEBUG" "Set root as owner of $CRONTABS_DIR/nextcloud" ; chown root:root $CRONTABS_DIR/nextcloud
-    log "DEBUG" "Set permissions of $CRONTABS_DIR/nextcloud" ; chmod 644 $CRONTABS_DIR/nextcloud
-}
-
 systemd_timer(){
 	local SYSTEMD_PATH=/etc/systemd/system
 
@@ -626,11 +617,7 @@ nextcloud_install
 
 ${WEBSERVER}_setup
 
-if [[ $ID_LIKE == "debian" ]] || [[ $ID == "debian" ]]; then
-    cron_setup
-elif [[ $ID_LIKE == "rhel centos fedora" ]]; then
-	systemd_timer
-fi
+systemd_timer
 
 # Autoconfig for Nextcloud
 nc_unattended_install
