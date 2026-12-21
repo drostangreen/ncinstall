@@ -303,10 +303,23 @@ selinux_config(){
     semanage fcontext -a -t httpd_sys_rw_content_t "$ROOT_DIR/3rdparty/aws/aws-sdk-php/src/data/logs(/.*)?"
 
     restorecon -R "$ROOT_DIR"
+	restorecon -R "$NCDATA_DIR"
 
     setsebool -P httpd_can_network_connect on
     setsebool -P httpd_execmem 1
 	setsebool -P httpd_can_sendmail on
+
+	if [[ $WEBSERVER == "nginx" ]]; then
+		log "DEBUG" "Additional SELinux configuration for nginx"
+		sed -i "s/user =.*/user = $WEB_USER/;s/group =.*/group = $WEB_USER/" $FPM_PATH/www.conf
+		chgrp -R $WEB_USER /var/lib/php/{opcache,session,wsdlcache}
+		selinux_config
+		setfacl -R -m u:nginx:rwx /var/lib/php/opcache/
+		setfacl -R -m u:nginx:rwx /var/lib/php/session/
+		setfacl -R -m u:nginx:rwx /var/lib/php/wsdlcache
+		log "DEBUG" "SELinux for Nginx config complete"
+	fi
+
 	log "INFO" "SELinux configuration complete"
 }
 
@@ -419,17 +432,6 @@ nginx_setup(){
 	EOF
 
 	php_config
-
-	if [[ $ID_LIKE == "rhel centos fedora" ]]; then
-		log "DEBUG" "Additional SELinux configuration for nginx"
-		sed -i "s/user =.*/user = $WEB_USER/;s/group =.*/group = $WEB_USER/" $FPM_PATH/www.conf
-		chgrp -R $WEB_USER /var/lib/php/{opcache,session,wsdlcache}
-		selinux_config
-		setfacl -R -m u:nginx:rwx /var/lib/php/opcache/
-		setfacl -R -m u:nginx:rwx /var/lib/php/session/
-		setfacl -R -m u:nginx:rwx /var/lib/php/wsdlcache
-		log "DEBUG" "SELinux for Nginx config complete"
-	fi
 	
 	if [ "$DHPARAM" == true ]; then
 		log "INFO" "Waiting for DHPARAM file to be created"; wait "$DH_PID"
@@ -515,7 +517,7 @@ if [[ $ID_LIKE == "debian" ]] || [[ $ID == "debian" ]];  then
     FPM_PACKAGE=php$VERSION_NUMBER-fpm
 elif [[ $ID_LIKE == "rhel centos fedora" ]]; then
 	PKG_MGR=dnf
-	PREREQ_PACKAGES+=(yum-utils policycoreutils-python-utils)
+	PREREQ_PACKAGES+=(yum-utils policycoreutils-python-utils selinux-policy-targeted)
     PHP_SOCK_PATH=/run/php-fpm/www.sock
     BASE_PACKAGES=(mariadb-server php php-{ctype,curl,dom,fileinfo,gd,json,libxml,mbstring,openssl,posix,session,simplexml,xmlreader,xmlwriter,zip,zlib,mysql,bz2,intl,ldap,smbclient,bcmath,gmp,exif,apcu,imagick,cli})
     PHP_PATH=/etc
