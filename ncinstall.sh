@@ -121,6 +121,10 @@ systemd_timer(){
 	log "INFO" "Systemd timer setup complete"
 }
 
+bak_file(){
+	[ -f $1.bak ] || { log "DEBUG" "Backing up $1 to $1.bak"; cp $1 $1.bak; }
+}
+
 pkg_install(){
 	log "INFO" "Updating Repos"; $PKG_MGR update
 	if [[ "$@" ]]; then
@@ -155,10 +159,12 @@ base_php(){
 php_config(){
     # configure php ini file, set normal params then setup for memcache
 	log "INFO" "PHP configuration start"
-    log "DEBUG" "Backup php.ini file then modify"; sed -i.bak "s|^memory_limit = .*|memory_limit = 512M|;s|^upload_max_filesize = .*|upload_max_filesize = 500M|;s|^post_max_size = .*|post_max_size = 500M|;s|^max_execution_time = .*|max_execution_time = 300|;s|\;date.timezone =|date.timezone = $TIMEZONE|" $PHP_PATH/php.ini
+    bak_file $PHP_PATH/php.ini
+	log "DEBUG" "Backup php.ini file then modify"; sed -i.bak "s|^memory_limit = .*|memory_limit = 512M|;s|^upload_max_filesize = .*|upload_max_filesize = 500M|;s|^post_max_size = .*|post_max_size = 500M|;s|^max_execution_time = .*|max_execution_time = 300|;s|\;date.timezone =|date.timezone = $TIMEZONE|" $PHP_PATH/php.ini
     sed -i "s/^;opcache\.enable=.*/opcache\.enable=1/;s/^;opcache\.interned_strings_buffer=.*/opcache\.interned_strings_buffer=20/;s/^;opcache\.max_accelerated_files=.*/opcache\.max_accelerated_files=10000/;s/^;opcache\.memory_consumption=.*/opcache.memory_consumption=128/;s/^;opcache\.save_comments=.*/opcache.save_comments=1/;s/^;opcache\.revalidate_freq=.*/opcache.revalidate_freq=1/;s|^;open_basedir.*|open_basedir = $ROOT_DIR:$LOG_DIR:/dev/urandom:/tmp|" $PHP_PATH/php.ini
 	# configure php-fpm.ini
-	log "DEBUG" "Backup www.conf file then modify"; sed -i.bak '/env\[/s/^;//g' $FPM_PATH/www.conf
+	bak_file $FPM_PATH/www.conf
+	log "DEBUG" "Backup www.conf file then modify"; sed -i '/env\[/s/^;//g' $FPM_PATH/www.conf
     sed -i 's/pm\.max_children =.*/pm\.max_children = 120/;s/pm\.start_servers =.*/pm\.start_servers = 12/;s/pm\.min_spare_servers =.*/pm\.min_spare_servers = 6/;s/pm\.max_spare_servers =.*/pm\.max_spare_servers = 18/' $FPM_PATH/www.conf
 	log "INFO" "PHP configuration complete"
 }
@@ -231,7 +237,7 @@ fail2ban_setup(){
 
 caching(){
     log "INFO" "Start setup Caching/Redis in $ROOT_DIR/config/config.php"
-	log "DEBUG" "Add memcache options to $ROOT_DIR/config/config.php"; sed -i.bak  "$ i\ \ 'memcache.local' => ""'\\\\OC\\\\Memcache\\\\APCu'"",\n\ \ 'memcache.distributed' => ""'\\\\OC\\\\Memcache\\\\Redis'"",\n\ \ 'memcache.locking' => ""'\\\\OC\\\\Memcache\\\\Redis'""," $ROOT_DIR/config/config.php
+	log "DEBUG" "Add memcache options to $ROOT_DIR/config/config.php"; sed -i  "$ i\ \ 'memcache.local' => ""'\\\\OC\\\\Memcache\\\\APCu'"",\n\ \ 'memcache.distributed' => ""'\\\\OC\\\\Memcache\\\\Redis'"",\n\ \ 'memcache.locking' => ""'\\\\OC\\\\Memcache\\\\Redis'""," $ROOT_DIR/config/config.php
     log "DEBUG" "Add redis options to $ROOT_DIR/config/config.php"; sed -i  "$ i\ \ 'redis' => [\n\t 'host' => ""'localhost'"",\n\t 'port' => ""6379"",\n  ]""," $ROOT_DIR/config/config.php
 
 	service_status redis
@@ -251,7 +257,8 @@ mysql_setup(){
 		local SEARCH='\[mysqld\]'
     fi
 
-	sed -i.bak "/$SEARCH/a slow_query_log = ON\nlong_query_time = 2\ninnodb_log_file_size = 256M" $CNF_FILE
+	bak_file $CNF_FILE
+	sed -i "/$SEARCH/a slow_query_log = ON\nlong_query_time = 2\ninnodb_log_file_size = 256M" $CNF_FILE
 	service_status mariadb
 	
 	log "DEBUG" "Run through mariadb-secure-install"; mysql -sfu root <<-EOF
@@ -287,7 +294,8 @@ nc_unattended_install(){
 	--database-host localhost --data-dir $NCDATA_DIR \
 	--admin-user $NC_USER --admin-pass $NC_PASS
 
-	log "DEBUG" "Add default_phone_region and maintenance_window_start options to $ROOT_DIR/config/config.php"; sed -i.bak "$ i\ \ 'default_phone_region' => 'US',\n\ \ 'maintenance_window_start' => '6',\n\ \ 'serverid' => '0'," $ROOT_DIR/config/config.php
+	bak_file $ROOT_DIR/config/config.php
+	log "DEBUG" "Add default_phone_region and maintenance_window_start options to $ROOT_DIR/config/config.php"; sed -i "$ i\ \ 'default_phone_region' => 'US',\n\ \ 'maintenance_window_start' => '6',\n\ \ 'serverid' => '0'," $ROOT_DIR/config/config.php
 	log "DEBUG" "Add the server name as trusted domain: $SERVERNAME"; sed -i "/0 => 'localhost',/a\\    1 => '$SERVERNAME'," $ROOT_DIR/config/config.php
 
 	log "INFO" "Nextcloud unattended install complete"
@@ -327,7 +335,8 @@ nginx_setup(){
 	log "INFO" "Nginx setup start"
 
 	if ! grep -Eq 'application/javascript[[:space:]]+js[[:space:]]+mjs;' /etc/nginx/mime.types; then
-		sed -i.bak 's/\bjs\b/& mjs/' /etc/nginx/mime.types
+		bak_file /etc/nginx/mime.types
+		sed -i 's/\bjs\b/& mjs/' /etc/nginx/mime.types
 	fi
 
 	log "DEBUG" "Create nginx config"; cat <<- EOF > /etc/nginx/conf.d/nextcloud.conf
