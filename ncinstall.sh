@@ -153,15 +153,18 @@ base_php(){
     fi
 
 	[[ $ID_LIKE == "rhel centos fedora" ]] && log "DEBUG" "Setting PHP to version $VERSION_NUMBER for redhat" && dnf module enable php:remi-$VERSION_NUMBER -y >/dev/null
+	[[ $ID_LIKE == "rhel centos fedora" ]] && [[ ${VERSION_ID%%.*} -lt 10 ]] && { log "DEBUG" "Setting mariadb to 10.11"; dnf module enable mariadb:10.11 ; }
 	pkg_install $WEBSERVER ${BASE_PACKAGES[*]}
 }
 
 php_config(){
     # configure php ini file, set normal params then setup for memcache
 	log "INFO" "PHP configuration start"
+	[ -f /etc/php.d/10-opcache.ini ] && OPCACHE_FILE=/etc/php.d/10-opcache.ini || OPCACHE_FILE=$PHP_PATH/php.ini
+
     bak_file $PHP_PATH/php.ini
-	log "DEBUG" "Backup php.ini file then modify"; sed -i.bak "s|^memory_limit = .*|memory_limit = 512M|;s|^upload_max_filesize = .*|upload_max_filesize = 500M|;s|^post_max_size = .*|post_max_size = 500M|;s|^max_execution_time = .*|max_execution_time = 300|;s|\;date.timezone =|date.timezone = $TIMEZONE|" $PHP_PATH/php.ini
-    sed -i "s/^;opcache\.enable=.*/opcache\.enable=1/;s/^;opcache\.interned_strings_buffer=.*/opcache\.interned_strings_buffer=20/;s/^;opcache\.max_accelerated_files=.*/opcache\.max_accelerated_files=10000/;s/^;opcache\.memory_consumption=.*/opcache.memory_consumption=128/;s/^;opcache\.save_comments=.*/opcache.save_comments=1/;s/^;opcache\.revalidate_freq=.*/opcache.revalidate_freq=1/;s|^;open_basedir.*|open_basedir = $ROOT_DIR:$LOG_DIR:/dev/urandom:/tmp|" $PHP_PATH/php.ini
+	log "DEBUG" "Backup php.ini file then modify"; sed -i "s|^memory_limit = .*|memory_limit = 512M|;s|^upload_max_filesize = .*|upload_max_filesize = 500M|;s|^post_max_size = .*|post_max_size = 500M|;s|^max_execution_time = .*|max_execution_time = 300|;s|\;date.timezone =|date.timezone = $TIMEZONE|" $PHP_PATH/php.ini
+    sed -i "s/^;opcache\.enable=.*/opcache\.enable=1/;s/^;opcache\.interned_strings_buffer=.*/opcache\.interned_strings_buffer=20/;s/^;opcache\.max_accelerated_files=.*/opcache\.max_accelerated_files=10000/;s/^;opcache\.memory_consumption=.*/opcache.memory_consumption=128/;s/^;opcache\.save_comments=.*/opcache.save_comments=1/;s/^;opcache\.revalidate_freq=.*/opcache.revalidate_freq=1/;s|^;open_basedir.*|open_basedir = $ROOT_DIR:$LOG_DIR:/dev/urandom:/tmp|" $OPCACHE_FILE
 	# configure php-fpm.ini
 	bak_file $FPM_PATH/www.conf
 	log "DEBUG" "Backup www.conf file then modify"; sed -i '/env\[/s/^;//g' $FPM_PATH/www.conf
@@ -519,16 +522,16 @@ if [[ $ID_LIKE == "debian" ]] || [[ $ID == "debian" ]];  then
 	PKG_MGR=apt-get
 	PREREQ_PACKAGES+=(ca-certificates apt-transport-https gnupg2 libmagickcore*-extra)
     PHP_SOCK_PATH=/var/run/php/php$VERSION_NUMBER-fpm.sock
-    BASE_PACKAGES=(mariadb-server php$VERSION_NUMBER php$VERSION_NUMBER-{ctype,curl,dom,fileinfo,fpm,gd,mbstring,memcached,posix,redis,simplexml,xmlreader,xmlwriter,zip,mysql,bz2,intl,ldap,smbclient,bcmath,gmp,exif,apcu,imagick,cli})
+    BASE_PACKAGES=(mariadb-server php$VERSION_NUMBER php$VERSION_NUMBER-{ctype,curl,dom,fileinfo,fpm,gd,mbstring,memcached,posix,simplexml,xmlreader,xmlwriter,zip,mysql,bz2,intl,ldap,smbclient,bcmath,gmp,exif,imagick,cli})
     WEB_USER=www-data
     PHP_PATH=/etc/php/$VERSION_NUMBER/fpm
     FPM_PATH=/etc/php/$VERSION_NUMBER/fpm/pool.d
     FPM_PACKAGE=php$VERSION_NUMBER-fpm
 elif [[ $ID_LIKE == "rhel centos fedora" ]]; then
 	PKG_MGR=dnf
-	PREREQ_PACKAGES+=(yum-utils policycoreutils-python-utils selinux-policy-targeted)
+	PREREQ_PACKAGES+=(yum-utils policycoreutils-python-utils selinux-policy-targeted ImageMagick)
     PHP_SOCK_PATH=/run/php-fpm/www.sock
-    BASE_PACKAGES=(mariadb-server php php-{ctype,curl,dom,fileinfo,gd,json,libxml,mbstring,openssl,posix,session,simplexml,xmlreader,xmlwriter,zip,zlib,mysql,bz2,intl,ldap,smbclient,bcmath,gmp,exif,apcu,imagick,cli})
+    BASE_PACKAGES=(mariadb-server php php-{ctype,curl,dom,fileinfo,gd,json,libxml,mbstring,openssl,posix,session,simplexml,xmlreader,xmlwriter,zip,zlib,mysql,bz2,intl,ldap,smbclient,bcmath,gmp,exif,pecl-imagick,cli})
     PHP_PATH=/etc
     FPM_PATH=/etc/php-fpm.d
     FPM_PACKAGE=php-fpm
@@ -569,9 +572,9 @@ while [ "$1" != "" ]; do
 	-c | --caching)
 		CACHING=true
 		if [[ $ID_LIKE == "debian" ]] || [[ $ID == "debian" ]];  then
-            BASE_PACKAGES+=("php$VERSION_NUMBER-apcu" "redis")
+            BASE_PACKAGES+=("php$VERSION_NUMBER-apcu" "php$VERSION_NUMBER-redis" "redis")
         elif [[ $ID_LIKE == "rhel centos fedora" ]]; then
-            BASE_PACKAGES+=("php-pecl-apcu" "redis")
+            BASE_PACKAGES+=("php-pecl-apcu" "php-pecl-redis6" "redis")
         fi
 		;;
 
