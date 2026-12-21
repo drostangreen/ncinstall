@@ -213,12 +213,12 @@ fail2ban_setup(){
 	EOF
 
     # Add logging
-    log "DEBUG"  "Setup Fail2Ban logging"; sed -i.bak  "$ i\ \ 'logfile' => '$LOG_DIR/nextcloud.log',\n\ \ 'loglevel' => 2," $ROOT_DIR/config/config.php
+    grep -q "\ 'logfile' => '$LOG_DIR/nextcloud.log'," $ROOT_DIR/config/config.php || { log "DEBUG"  "Setup Fail2Ban logging"; sed -i "$ i\ \ 'logfile' => '$LOG_DIR/nextcloud.log',\n\ \ 'loglevel' => 2," $ROOT_DIR/config/config.php; }
 
 	if [ ! -d $LOG_DIR ]; then
 		log "DEBUG" "Mising $LOG_DIR... Creating"
 		mkdir $LOG_DIR
-		chown www-data:www-data $LOG_DIR
+		chown $WEB_USER:$WEB_USER $LOG_DIR
 	fi
 
     if [[ $ID == "debian" ]]; then
@@ -234,7 +234,7 @@ caching(){
 	log "DEBUG" "Add memcache options to $ROOT_DIR/config/config.php"; sed -i.bak  "$ i\ \ 'memcache.local' => ""'\\\\OC\\\\Memcache\\\\APCu'"",\n\ \ 'memcache.distributed' => ""'\\\\OC\\\\Memcache\\\\Redis'"",\n\ \ 'memcache.locking' => ""'\\\\OC\\\\Memcache\\\\Redis'""," $ROOT_DIR/config/config.php
     log "DEBUG" "Add redis options to $ROOT_DIR/config/config.php"; sed -i  "$ i\ \ 'redis' => [\n\t 'host' => ""'localhost'"",\n\t 'port' => ""6379"",\n  ]""," $ROOT_DIR/config/config.php
 
-	service_status redis-server
+	service_status redis
 
 	log "INFO" "Caching/Redis setup complete"
 }
