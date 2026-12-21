@@ -150,8 +150,6 @@ base_php(){
 
 	[[ $ID_LIKE == "rhel centos fedora" ]] && log "DEBUG" "Setting PHP to version $VERSION_NUMBER for redhat" && dnf module enable php:remi-$VERSION_NUMBER -y >/dev/null
 	pkg_install $WEBSERVER ${BASE_PACKAGES[*]}
-    
-	log "INFO" "Enabling Services"; systemctl enable --now $WEBSERVER mariadb >/dev/null 2>&1
 }
 
 php_config(){
