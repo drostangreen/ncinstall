@@ -508,7 +508,7 @@ PREREQ_PACKAGES=(acl sudo wget curl unzip)
 
 if [[ $ID_LIKE == "debian" ]] || [[ $ID == "debian" ]];  then
 	PKG_MGR=apt-get
-	PREREQ_PACKAGES+=(ca-certificates apt-transport-https gnupg2)
+	PREREQ_PACKAGES+=(ca-certificates apt-transport-https gnupg2 libmagickcore*-extra)
     PHP_SOCK_PATH=/var/run/php/php$VERSION_NUMBER-fpm.sock
     BASE_PACKAGES=(mariadb-server php$VERSION_NUMBER php$VERSION_NUMBER-{ctype,curl,dom,fileinfo,fpm,gd,mbstring,memcached,posix,redis,simplexml,xmlreader,xmlwriter,zip,mysql,bz2,intl,ldap,smbclient,bcmath,gmp,exif,apcu,imagick,cli})
     WEB_USER=www-data
