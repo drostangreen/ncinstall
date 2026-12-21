@@ -7,7 +7,7 @@ TIMEZONE=$(timedatectl show --property=Timezone --value)
 
 # Log verbosity options - Default to INFO
 LOG_LEVEL="${LOG_LEVEL:-INFO}"
-LOG_FILE="./ncinstall_output.log"
+LOG_FILE="./output_ncinstall_$(date +%Y%m%d_%H%M%S).log"
 
 # PHP Version
 VERSION_NUMBER="${VERSION_NUMBER:-8.5}"
