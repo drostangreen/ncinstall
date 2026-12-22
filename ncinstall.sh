@@ -34,6 +34,7 @@ NCDATA_DIR="${NCDATA_DIR:-$ROOT_DIR/nextcloud/data}"
 # Defaults for optional upgrades
 CACHING=false
 FAIL2BAN=false
+SETUP_FIREWALL=false
 
 exec 3>&1
 exec 1>>"$LOG_FILE" 2> >(tee -a "$LOG_FILE" >&3)
@@ -52,6 +53,7 @@ Help(){
 	echo "                                    *WARNING* this can take a long time" >&3
 	echo "-c | --caching                   *OPTIONAL* Setup caching for performance" >&3
 	echo "-f | --fail2ban                  *OPTIONAL* Setup fail2ban for security" >&3
+	echo "--firewall [ ufw | firewalld]    Setup defaults based on distro if no option selected" >&3
     echo "-s | --ssl-valid-days [ DAYS ]   set the days for ssl validity" >&3
     echo "-h | --help					   show help" >&3
 }
@@ -335,6 +337,36 @@ selinux_config(){
 	log "INFO" "SELinux configuration complete"
 }
 
+firewall_config(){
+    local -A SERVICES=(
+    [http]="80"
+    [https]="443"
+    )
+	[ -n "$SSH_CLIENT" ] && SERVICES+=([ssh]="22/tcp")
+
+	[ $FIREWALL == 'ufw' ] && { log "INFO" "Setting up UFW as firewall"; ufw_setup ${SERVICES[@]}; }
+	[ $FIREWALL == 'firewalld' ] && { log "INFO" "Setting up FirewallD as firewall"; firewalld_setup ${!SERVICES[@]}; }
+}
+
+ufw_setup(){
+	for port in "$@"; do
+		ufw allow $port
+	done
+    if sudo ufw status | grep -qw "inactive"; then 
+        ufw default deny incoming
+        ufw default allow outgoing
+        ufw enabled
+		log "INFO" "UFW Enabled"
+    fi
+}
+
+firewalld_setup(){
+	service_status firewalld
+	for service in "$@"; do
+		firewall-cmd --permanent --zone=public --add-service=$service
+	done
+}
+
 nginx_setup(){
 	log "INFO" "Nginx setup start"
 
@@ -584,6 +616,23 @@ while [ "$1" != "" ]; do
 		BASE_PACKAGES+=("fail2ban")
 		;;
 
+	--firewall)
+		SETUP_FIREWALL=true
+		if [[ "${2,,}" == 'ufw' || "${2,,}" == 'firewalld' ]]; then
+            shift
+            FIREWALL=${1,,}
+		elif [[ $ID_LIKE == *"$debian"* ]]; then
+			FIREWALL=ufw
+            echo "distro is Debian based"
+		elif [[ $ID_LIKE == "rhel centos fedora" ]]; then
+			FIREWALL=firewalld
+		else
+			log "ERROR" "Usage: --firewall [ ufw | firewalld ]"
+			exit 1
+        fi
+		BASE_PACKAGES+=($FIREWALL)
+		;;
+
     -h | --help)
         Help # run Help function
         exit 0
@@ -594,13 +643,13 @@ while [ "$1" != "" ]; do
         if [[ "$1" =~ ^[0-9]+$ ]]; then
             SSL_DAYS=$1
         else
-            echo "Error: Must be a positive number. i.e. 3650"
+            log "Error" "Usage: -s | --ssl-valid-days [ 3650 ]"
             exit 1
         fi
         ;;
     
     *)
-        echo Invalid option
+        log "ERROR" "Invalid selection"
         Help
         exit 1
         ;;
@@ -616,7 +665,7 @@ log "INFO" "Starting script..."
 [[ $ID_LIKE == "debian" ]] || [[ $ID == "debian" ]] || [[ $ID_LIKE == "rhel centos fedora" ]] || { log "ERROR" "INVALID: Distro unsupported"; log "ERROR" "Must be Debian or RedHat based distro"; Help; exit 1; }
 [[ ! -v WEBSERVER ]] && { log "ERROR" "Please select a webserver to use."; Help; exit 1; }
 
-log "DEBUG" "Options selected: Webserver = $WEBSERVER, DHPARAM setup = $DHPARAM, DHPARAM_SIZE = $DHPARAM_SIZE, FAIL2BAN setup = $FAIL2BAN, CACHING setup = $CACHING"
+log "DEBUG" "Options selected: Webserver = $WEBSERVER, DHPARAM setup = $DHPARAM, DHPARAM_SIZE = $DHPARAM_SIZE, FAIL2BAN setup = $FAIL2BAN, CACHING setup = $CACHING, SETUP_FIREWALL = $SETUP_FIREWALL, FIREWALL = $FIREWALL "
 
 pkg_install "${PREREQ_PACKAGES[*]}"
 
@@ -641,6 +690,7 @@ nc_unattended_install
 # Optional upgrades
 [ "$CACHING" = true ] && caching
 [ "$FAIL2BAN" = true ] && fail2ban_setup
+[ "$SETUP_FIREWALL" = true ] && firewall_config
 
 echo "Enjoy your new Nextcloud server at: https://$SERVERNAME" >&3
 echo "Username: $NC_USER" >&3
