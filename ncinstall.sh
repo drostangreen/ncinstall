@@ -126,7 +126,7 @@ bak_file(){
 }
 
 pkg_install(){
-	log "INFO" "Updating Repos"; $PKG_MGR update
+	log "INFO" "Updating Repos"; $PKG_MGR update -y
 	if [[ "$@" ]]; then
 		log "INFO" "Installing Packages: $@"; $PKG_MGR install -y $@
 		log "INFO" "Packages Installed"
@@ -152,8 +152,8 @@ base_php(){
         log "INFO" "Add Remis repo for PHP"; dnf -y install http://rpms.remirepo.net/fedora/remi-release-$VERSION_ID.rpm
     fi
 
-	[[ $ID_LIKE == "rhel centos fedora" ]] && log "DEBUG" "Setting PHP to version $VERSION_NUMBER for redhat" && dnf module enable php:remi-$VERSION_NUMBER -y >/dev/null
-	[[ $ID_LIKE == "rhel centos fedora" ]] && [[ ${VERSION_ID%%.*} -lt 10 ]] && { log "DEBUG" "Setting mariadb to 10.11"; dnf module enable mariadb:10.11 ; }
+	[[ $ID_LIKE == "rhel centos fedora" ]] && { log "DEBUG" "Setting PHP to version $VERSION_NUMBER for redhat"; dnf module enable php:remi-$VERSION_NUMBER -y ; }
+	[[ $ID_LIKE == "rhel centos fedora" ]] && [[ ${VERSION_ID%%.*} -lt 10 ]] && { log "DEBUG" "Setting mariadb to 10.11"; dnf module enable mariadb:10.11 -y ; }
 	pkg_install $WEBSERVER ${BASE_PACKAGES[*]}
 }
 
@@ -176,7 +176,7 @@ nextcloud_install(){
     [ -d $ROOT_DIR ] || { log "DEBUG" "$ROOT_DIR missing."; mkdir -p $ROOT_DIR; }
 	
 	log "INFO" "Installing Nextcloud"; wget -qP /tmp https://download.nextcloud.com/server/releases/latest.zip
-    log "DEBUG" "Unzipping archive into /tmp "; unzip /tmp/latest.zip -d $ROOT_DIR && rm /tmp/latest.zip
+    log "DEBUG" "Unzipping archive into /tmp "; unzip -q /tmp/latest.zip -d $ROOT_DIR && rm /tmp/latest.zip
     ROOT_DIR=$ROOT_DIR/nextcloud
     log "DEBUG" "Create Data Directory"; mkdir $NCDATA_DIR
     log "DEBUG" "set $WEB_USER as owner of $ROOT_DIR"; chown -R $WEB_USER:$WEB_USER $ROOT_DIR
@@ -529,7 +529,7 @@ if [[ $ID_LIKE == "debian" ]] || [[ $ID == "debian" ]];  then
     FPM_PACKAGE=php$VERSION_NUMBER-fpm
 elif [[ $ID_LIKE == "rhel centos fedora" ]]; then
 	PKG_MGR=dnf
-	PREREQ_PACKAGES+=(yum-utils policycoreutils-python-utils selinux-policy-targeted ImageMagick)
+	PREREQ_PACKAGES+=(epel-release yum-utils bash-completion policycoreutils-python-utils selinux-policy-targeted ImageMagick mlocate bzip2)
     PHP_SOCK_PATH=/run/php-fpm/www.sock
     BASE_PACKAGES=(mariadb-server php php-{ctype,curl,dom,fileinfo,gd,json,libxml,mbstring,openssl,posix,session,simplexml,xmlreader,xmlwriter,zip,zlib,mysql,bz2,intl,ldap,smbclient,bcmath,gmp,exif,pecl-imagick,cli})
     PHP_PATH=/etc
