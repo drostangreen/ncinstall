@@ -183,7 +183,8 @@ nextcloud_install(){
     ROOT_DIR=$ROOT_DIR/nextcloud
     log "DEBUG" "Create Data Directory"; mkdir $NCDATA_DIR
     log "DEBUG" "set $WEB_USER as owner of $ROOT_DIR"; chown -R $WEB_USER:$WEB_USER $ROOT_DIR
-    log "DEBUG" "Set 755 permission for $ROOT_DIR"; chmod -R 755 $ROOT_DIR
+    log "DEBUG" "Set 750 permission for subdirectories of $ROOT_DIR"; find $ROOT_DIR/ -type d -exec chmod 750 {} \;
+	log "DEBUG" "Set 640 permission for files in $ROOT_DIR"; find $ROOT_DIR/ -type f -exec chmod 640 {} \;
 	log "INFO" "Nextcloud installed at $ROOT_DIR"
 }
 
