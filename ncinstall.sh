@@ -163,12 +163,13 @@ php_config(){
 	[ -f /etc/php.d/10-opcache.ini ] && OPCACHE_FILE=/etc/php.d/10-opcache.ini || OPCACHE_FILE=$PHP_PATH/php.ini
 
     bak_file $PHP_PATH/php.ini
-	log "DEBUG" "Backup php.ini file then modify"; sed -i "s|^memory_limit = .*|memory_limit = 512M|;s|^upload_max_filesize = .*|upload_max_filesize = 500M|;s|^post_max_size = .*|post_max_size = 500M|;s|^max_execution_time = .*|max_execution_time = 300|;s|\;date.timezone =|date.timezone = $TIMEZONE|" $PHP_PATH/php.ini
-    sed -i "s/^;opcache\.enable=.*/opcache\.enable=1/;s/^;opcache\.interned_strings_buffer=.*/opcache\.interned_strings_buffer=20/;s/^;opcache\.max_accelerated_files=.*/opcache\.max_accelerated_files=10000/;s/^;opcache\.memory_consumption=.*/opcache.memory_consumption=128/;s/^;opcache\.save_comments=.*/opcache.save_comments=1/;s/^;opcache\.revalidate_freq=.*/opcache.revalidate_freq=1/;s|^;open_basedir.*|open_basedir = $ROOT_DIR:$LOG_DIR:/dev/urandom:/tmp|" $OPCACHE_FILE
+	log "DEBUG" "Modify php.ini file"; sed -i "s|^memory_limit = .*|memory_limit = 512M|;s|^upload_max_filesize = .*|upload_max_filesize = 500M|;s|^post_max_size = .*|post_max_size = 500M|;s|^max_execution_time = .*|max_execution_time = 300|;s|\;date.timezone =|date.timezone = $TIMEZONE|" $PHP_PATH/php.ini
+    sed -i "s|^;opcache\.enable=.*|opcache\.enable=1|;s|^;opcache\.interned_strings_buffer=.*|opcache\.interned_strings_buffer=20|;s|^;opcache\.max_accelerated_files=.*|opcache\.max_accelerated_files=10000|;s|^;opcache\.memory_consumption=.*|opcache.memory_consumption=128|;s|^;opcache\.save_comments=.*|opcache.save_comments=1|;s|^;opcache\.revalidate_freq=.*|opcache.revalidate_freq=1|;s|^;open_basedir.*|open_basedir = $ROOT_DIR:$LOG_DIR:/dev/urandom:/tmp|" $OPCACHE_FILE
 	# configure php-fpm.ini
 	bak_file $FPM_PATH/www.conf
-	log "DEBUG" "Backup www.conf file then modify"; sed -i '/env\[/s/^;//g' $FPM_PATH/www.conf
-    sed -i 's/pm\.max_children =.*/pm\.max_children = 120/;s/pm\.start_servers =.*/pm\.start_servers = 12/;s/pm\.min_spare_servers =.*/pm\.min_spare_servers = 6/;s/pm\.max_spare_servers =.*/pm\.max_spare_servers = 18/' $FPM_PATH/www.conf
+	log "DEBUG" "Set the $WEB_USER as the user of the PHP-FPM service"; sed -i "s|^user.*|user = $WEB_USER|;s|^group.*|group = $WEB_USER|" $FPM_PATH/www.conf
+	log "DEBUG" "Modify www.conf file"; sed -i '/env\[/s/^;//g' $FPM_PATH/www.conf
+    sed -i 's|pm\.max_children =.*|pm\.max_children = 120|;s|pm\.start_servers =.*|pm\.start_servers = 12|;s|pm\.min_spare_servers =.*|pm\.min_spare_servers = 6|;s|pm\.max_spare_servers =.*|pm\.max_spare_servers = 18|' $FPM_PATH/www.conf
 	log "INFO" "PHP configuration complete"
 }
 
@@ -322,7 +323,7 @@ selinux_config(){
 
 	if [[ $WEBSERVER == "nginx" ]]; then
 		log "DEBUG" "Additional SELinux configuration for nginx"
-		sed -i "s/user =.*/user = $WEB_USER/;s/group =.*/group = $WEB_USER/" $FPM_PATH/www.conf
+		sed -i "s|user =.*|user = $WEB_USER|;s|group =.*|group = $WEB_USER|" $FPM_PATH/www.conf
 		chgrp -R $WEB_USER /var/lib/php/{opcache,session,wsdlcache}
 		selinux_config
 		setfacl -R -m u:nginx:rwx /var/lib/php/opcache/
