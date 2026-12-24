@@ -172,6 +172,13 @@ php_config(){
 	log "DEBUG" "Set the $WEB_USER as the user of the PHP-FPM service"; sed -i "s|^user.*|user = $WEB_USER|;s|^group.*|group = $WEB_USER|" $FPM_PATH/www.conf
 	log "DEBUG" "Modify www.conf file"; sed -i '/env\[/s/^;//g' $FPM_PATH/www.conf
     sed -i 's|pm\.max_children =.*|pm\.max_children = 120|;s|pm\.start_servers =.*|pm\.start_servers = 12|;s|pm\.min_spare_servers =.*|pm\.min_spare_servers = 6|;s|pm\.max_spare_servers =.*|pm\.max_spare_servers = 18|' $FPM_PATH/www.conf
+	if [[ $ID_LIKE == "rhel centos fedora" ]]; then
+		log "DEBUG" "Create directories for nginx php session data"
+		mkdir -p /var/lib/php/nginx/{session,wsdlcache,opcache}
+		chown -R root:$WEB_USER /var/lib/php/nginx
+		chmod -R 770 /var/lib/php/nginx
+		sed -i "s|^php_value\[session\.save_path\].*|php_value\[session\.save_path\]   = /var/lib/php/nginx/session|;s|^php_value\[soap\.wsdl_cache_dir\].*|php_value\[soap\.wsdl_cache_dir\] = /var/lib/php/nginx/wsdlcache|;s|^;php_value\[opcache\.file_cache\].*|php_value\[opcache\.file_cache\]  = /var/lib/php/nginx/opcache|" $FPM_PATH/www.conf
+	fi
 	log "INFO" "PHP configuration complete"
 }
 
